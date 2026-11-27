@@ -228,6 +228,51 @@ def episode_outcome(ep: pd.Series | dict, bars: pd.DataFrame | None,
     out["broke_low20_by"] = (
         bool((after["close"].head(SETUP_FAIL_SESSIONS) < out["low20_at_rec"]).any())
         if "low20_at_rec" in out else None)
+
+    # Counterfactual entry studies (delayed entry T1-T5 and pullback PB at headline horizon)
+    stop = ep.get("stop")
+    if pd.isna(stop):
+        stop = None
+
+    def _measure_counterfactual(entry_idx):
+        if len(after) < entry_idx + HEADLINE_H:
+            return None, None, None
+        d_day = after.index[entry_idx]
+        d_px = float(after["open"].iloc[entry_idx])
+        sub_after = after.iloc[entry_idx:]
+        if len(sub_after) < HEADLINE_H:
+            return None, None, None
+        exit_day = sub_after.index[HEADLINE_H - 1]
+        ret = _pct(sub_after["close"].iloc[HEADLINE_H - 1], d_px)
+        m = _window_ret(market, d_day, exit_day)
+        exc = None if m is None or ret is None else ret - m
+        stopped = False
+        if stop is not None:
+            stopped = bool((sub_after.head(HEADLINE_H)["low"] <= stop).any())
+        return ret, exc, stopped
+
+    for delay in (1, 2, 3, 5):
+        r, x, s = _measure_counterfactual(delay)
+        if r is not None:
+            out[f"ret_{HEADLINE_H}_t{delay}"] = r
+            out[f"excess_{HEADLINE_H}_t{delay}"] = x
+            out[f"stopped_t{delay}"] = s
+
+    if len(before) >= 20:
+        ema20_series = before["close"].ewm(span=20, adjust=False).mean()
+        last_ema20 = ema20_series.iloc[-1]
+        pb_idx = None
+        for i in range(min(5, len(after))):
+            if after["low"].iloc[i] <= last_ema20:
+                pb_idx = i
+                break
+        if pb_idx is not None:
+            r, x, s = _measure_counterfactual(pb_idx)
+            if r is not None:
+                out[f"ret_{HEADLINE_H}_pb"] = r
+                out[f"excess_{HEADLINE_H}_pb"] = x
+                out[f"stopped_pb"] = s
+
     return out
 
 
