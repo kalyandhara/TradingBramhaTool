@@ -1,6 +1,10 @@
 # B-208 — Entry-timing study (counterfactual entry) — design
 
-**Date:** 2026-11-27 · **Status:** design approved in conversation; approved by the owner 2026-11-27 (builder-check calls listed below)
+**Date:** 2026-11-27 · **Status:** NOT RUN — superseded 2026-11-27. The owner chose to use the
+exploratory study built the same day in VS Code (`tools/counterfactual_entry_study.py`,
+`reports/audit/counterfactual_study_report.md`) as the result. That run was not pre-registered
+and counts every pick separately, so its numbers are a lead, not a B-208 verdict. This design
+stays as the confirmatory study to run if the question is reopened; Hold 2 has never been tested.
 **Roadmap:** item #3 of the forensic-analytics roadmap ("Recommendation Audit — forensic analytics roadmap" doc)
 
 ## Intent
