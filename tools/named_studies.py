@@ -880,6 +880,18 @@ STUDIES: tuple[dict, ...] = (
                      "highest mean 21d excess (+2.37) and the highest failure rate (44%); "
                      "strongest the reverse. Includes immature picks; a lead only."),
     },
+    {
+        "item": "RA-roadmap #2", "tool": "pick_day_warning_study.py", "date": "2026-11-27",
+        "source": "reports/audit/pick_day_warning_study_report.md",
+        "subjects": ("recommendation-audit pick-day warnings",),
+        "verdict": "INCONCLUSIVE",
+        "headline": ("EXPLORATORY, not pre-registered; its own flag definitions, not the "
+                     "stored warn_* columns. 806 picks (includes immature): chased >10% "
+                     "above EMA20 failed 37.6% vs 30.6%, excess -1.43 vs +2.19; high ATR "
+                     "failed less (27.9% vs 33.0%); pick-day volume < 0.7x median failed "
+                     "more (39.3% vs 30.7%) but had higher excess. The Lessons tab's "
+                     "pick-day lifts (2026-11-28) supersede it as the live view."),
+    },
 )
 
 
