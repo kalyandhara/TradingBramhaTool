@@ -599,10 +599,21 @@ def lessons(ep, h: int = ra.HEADLINE_H) -> list[dict]:
         lid = ("NO_STOP" if label.startswith("No stop") else "CHASED" if "chased" in label
                else "WARNING_IGNORED" if label.startswith("Risk flag") else "ILLIQUID")
         out.append(_lesson(lid, False, label))
-    for col, lid in WARN_LESSONS.items():       # stored 0/1 from SQLite; NaN/None = unknown
-        if ep.get(col) is True or (ep.get(col) == 1 and not isinstance(ep.get(col), str)):
+    for col, lid in WARN_LESSONS.items():
+        if _fired(ep.get(col)):
             out.append(_lesson(lid, False, LESSON_NAMES[lid]))
     return out
+
+
+def _fired(v) -> bool:
+    """A stored warning flag is on only when it is True or 1 (SQLite hands back 0/1
+    floats). None, NaN, pd.NA and text are 'unknown' — never a lesson, never a crash."""
+    if isinstance(v, str):
+        return False
+    try:
+        return bool(v == 1)
+    except (TypeError, ValueError):
+        return False
 
 
 def lesson_table(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> pd.DataFrame:

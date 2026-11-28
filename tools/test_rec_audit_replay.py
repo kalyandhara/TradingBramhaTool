@@ -460,9 +460,12 @@ def test_warn_flags_become_lessons():
     assert not _ids(ls, True) & _WARN_IDS                       # no ✓ counterpart
 
 
-@pytest.mark.parametrize("v", [False, 0, None, float("nan"), "absent"])
+_ABSENT = object()
+
+
+@pytest.mark.parametrize("v", [False, 0, None, float("nan"), pd.NA, "1", _ABSENT])
 def test_warn_flags_only_fire_on_true(v):
-    kw = {} if v == "absent" else {c: v for c in rp.WARN_LESSONS}
+    kw = {} if v is _ABSENT else {c: v for c in rp.WARN_LESSONS}
     assert not _ids(rp.lessons(_lep(**kw))) & _WARN_IDS
 
 
