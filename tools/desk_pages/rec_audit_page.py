@@ -424,14 +424,15 @@ def _lessons_tab(eps: pd.DataFrame, h: int, src: str) -> None:
                f"(audit failures at {h} sessions) and of winners. **Lift** = share of "
                "losers ÷ share of winners: near 1 means losers and winners had it equally "
                "often, so it did not sink the losers. Descriptive, not causal; thresholds "
-               "are the audit's untested priors.")
+               "are the audit's untested priors. Pick-day warnings use only what the desk "
+               "knew on the pick day; they are listed first.")
     t = rp.lesson_table(eps, h)
     if t.empty:
         st.info("No judged picks yet.")
         return
     st.dataframe(t.drop(columns=["id"]), hide_index=True, use_container_width=True,
                  column_config={
-                     "lesson": "Lesson", "picks": "Picks",
+                     "when": "When", "lesson": "Lesson", "picks": "Picks",
                      "pct_all": st.column_config.NumberColumn("% of all", format="%.1f%%"),
                      "pct_losers": st.column_config.NumberColumn("% of losers", format="%.1f%%"),
                      "pct_winners": st.column_config.NumberColumn("% of winners",
