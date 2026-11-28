@@ -859,6 +859,27 @@ STUDIES: tuple[dict, ...] = (
                      "more often; SD_2R (2× move target on Harmonic) rarely reached. "
                      "Licenses noting tag type in plan scoreboard."),
     },
+    {
+        "item": "B-208", "tool": "counterfactual_entry_study.py", "date": "2026-11-27",
+        "source": "reports/audit/counterfactual_study_report.md",
+        "subjects": ("recommendation-audit entry timing",),
+        "verdict": "NULL",
+        "headline": ("EXPLORATORY, not pre-registered (the pre-registered B-208 design is "
+                     "on file, unrun). 559 picks: entry delayed 1/2/3/5 sessions ≈ next "
+                     "open (+1.30 to +1.52 pts vs +1.40 excess); pullback to the 20 EMA "
+                     "worse (+0.65 on 283 picks, stop hit 23% vs 16%). t counts picks, "
+                     "not entry weeks."),
+    },
+    {
+        "item": "RA-roadmap #5", "tool": "sector_rotation_study.py", "date": "2026-11-27",
+        "source": "reports/audit/sector_rotation_study_report.md",
+        "subjects": ("recommendation-audit sector RS at pick",),
+        "verdict": "INCONCLUSIVE",
+        "headline": ("EXPLORATORY, not pre-registered. 806 picks by sector 20-session excess "
+                     "vs NIFTY 500 at the pick, in quartiles: weakest quartile had the "
+                     "highest mean 21d excess (+2.37) and the highest failure rate (44%); "
+                     "strongest the reverse. Includes immature picks; a lead only."),
+    },
 )
 
 
