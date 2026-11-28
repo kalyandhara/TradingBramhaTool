@@ -531,7 +531,15 @@ LESSON_NAMES = {
     "STOPPED_THEN_RECOVERED": "Stopped out, then recovered",
     "CHASED": "Entry chased", "WARNING_IGNORED": "Risk flag ignored",
     "ILLIQUID": "Illiquid", "NO_STOP": "No stop in the plan",
+    "THIN_VOLUME": "Rising on thin volume", "SECTOR_LAGGING": "Sector lagging at pick",
+    "VOL_EXPANDING": "Volatility expanding", "PICK_SPIKE": "Pick-day spike",
 }
+#: Pick-day warning columns stored by rec_audit.pick_day_flags → their lesson id.
+WARN_LESSONS = {"warn_thin_volume": "THIN_VOLUME", "warn_sector_lagging": "SECTOR_LAGGING",
+                "warn_vol_expanding": "VOL_EXPANDING", "warn_pick_spike": "PICK_SPIKE"}
+#: Lessons knowable on the pick day (the rest describe what happened after entry).
+PICK_DAY = frozenset({*WARN_LESSONS.values(), "CHASED", "WARNING_IGNORED", "ILLIQUID",
+                      "NO_STOP"})
 
 
 def _lesson(lid: str, ok: bool, text: str) -> dict:
@@ -591,6 +599,9 @@ def lessons(ep, h: int = ra.HEADLINE_H) -> list[dict]:
         lid = ("NO_STOP" if label.startswith("No stop") else "CHASED" if "chased" in label
                else "WARNING_IGNORED" if label.startswith("Risk flag") else "ILLIQUID")
         out.append(_lesson(lid, False, label))
+    for col, lid in WARN_LESSONS.items():       # stored 0/1 from SQLite; NaN/None = unknown
+        if ep.get(col) is True or (ep.get(col) == 1 and not isinstance(ep.get(col), str)):
+            out.append(_lesson(lid, False, LESSON_NAMES[lid]))
     return out
 
 
@@ -598,7 +609,8 @@ def lesson_table(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> pd.DataFrame:
     """The learning database: each ✗ lesson's share of all judged picks, of losers
     (audit failures) and of winners. A lesson as common among winners as losers
     is not what sank the losers — `lift` = share of losers / share of winners."""
-    cols = ["id", "lesson", "picks", "pct_all", "pct_losers", "pct_winners", "lift", "note"]
+    cols = ["when", "id", "lesson", "picks", "pct_all", "pct_losers", "pct_winners", "lift",
+            "note"]
     if eps.empty:
         return pd.DataFrame(columns=cols)
     rows = []
@@ -618,13 +630,16 @@ def lesson_table(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> pd.DataFrame:
         kl = sum(i in s for f, s in rows if f)
         pl = kl / nl * 100 if nl else None
         pw = (k - kl) / nw * 100 if nw else None
-        out.append({"id": i, "lesson": LESSON_NAMES.get(i, i), "picks": k,
+        out.append({"when": "pick day" if i in PICK_DAY else "after entry",
+                    "id": i, "lesson": LESSON_NAMES.get(i, i), "picks": k,
                     "pct_all": k / n * 100, "pct_losers": pl, "pct_winners": pw,
                     "lift": (pl / pw) if pl is not None and pw else None,
                     "note": DEFINITIONAL.get(i, "")})
-    return (pd.DataFrame(out, columns=cols)
-            .sort_values(["pct_losers", "pct_all"], ascending=False, na_position="last")
-            .reset_index(drop=True))
+    t = pd.DataFrame(out, columns=cols)
+    t["_after"] = t["when"] != "pick day"            # pick-day group first
+    return (t.sort_values(["_after", "pct_losers", "pct_all"], ascending=[True, False, False],
+                          na_position="last")
+            .drop(columns="_after").reset_index(drop=True))
 
 
 def lessons_jsonl(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> str:
