@@ -214,7 +214,7 @@ def episode_outcome(ep: pd.Series | dict, bars: pd.DataFrame | None,
     # later outcome (pending, split cut) may decide whether they are recorded.
     if bars is not None and not bars.empty:
         out.update(pick_day_flags(bars[bars.index <= rec], market, sector))
-    after =bars[bars.index > rec] if bars is not None and not bars.empty else None
+    after = bars[bars.index > rec] if bars is not None and not bars.empty else None
     if after is None or after.empty:
         # No session has opened since the pick (it was made on the audit date):
         # that is "not yet entered", not a missing stock.
