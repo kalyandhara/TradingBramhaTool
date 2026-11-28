@@ -261,3 +261,85 @@ def test_summary_carries_the_equal_weight_line():
                        "entry_date": ["2026-08-03", "2026-08-10"]})
     s = ra.summarise(df)
     assert s["median_excess_ew"] == -1.0 and s["beat_ew_rate"] == 50.0
+
+
+# ── Pick-day warning flags (spec 2026-11-28-pick-day-warnings) ───────────────
+def _flags(bars, market=None, sector=None):
+    return ra.pick_day_flags(bars, market, sector)
+
+
+def test_thin_volume_fires_near_high_on_fading_volume():
+    vol = np.r_[np.full(25, 1e6), np.full(5, 5e5)]
+    assert _flags(_bars(np.linspace(90, 100, 30), vol=vol))["warn_thin_volume"] is True
+
+
+def test_thin_volume_false_on_normal_volume():
+    assert _flags(_bars(np.linspace(90, 100, 30), vol=1e6))["warn_thin_volume"] is False
+
+
+def test_thin_volume_false_when_far_below_high():
+    closes = np.r_[np.linspace(80, 100, 25), [96, 94, 92, 91, 90]]
+    vol = np.r_[np.full(25, 1e6), np.full(5, 5e5)]
+    assert _flags(_bars(closes, vol=vol))["warn_thin_volume"] is False
+
+
+def test_thin_volume_none_on_zero_volume_or_short_history():
+    assert _flags(_bars(np.linspace(90, 100, 30), vol=0))["warn_thin_volume"] is None
+    assert _flags(_bars(np.linspace(90, 100, 15), vol=1e6))["warn_thin_volume"] is None
+
+
+def test_sector_lagging():
+    stock, mkt = _bars([100.0] * 25), _bars([100.0] * 25)
+    down6 = _bars(np.r_[np.full(4, 100.0), np.linspace(100, 94, 21)])
+    down1 = _bars(np.r_[np.full(4, 100.0), np.linspace(100, 99, 21)])
+    assert _flags(stock, mkt, down6)["warn_sector_lagging"] is True
+    assert _flags(stock, mkt, down1)["warn_sector_lagging"] is False
+    assert _flags(stock, mkt, None)["warn_sector_lagging"] is None
+    assert _flags(stock, mkt, _bars([100.0] * 10))["warn_sector_lagging"] is None
+
+
+def test_vol_expanding():
+    n = 40
+    wide = np.r_[np.full(n - 14, 0.5), np.full(14, 1.0)]       # half-range: 1 → 2
+    c = np.full(n, 100.0)
+    expanding = _bars(c, highs=c + wide, lows=c - wide)
+    steady = _bars(c, highs=c + 0.5, lows=c - 0.5)
+    assert _flags(expanding)["warn_vol_expanding"] is True
+    assert _flags(steady)["warn_vol_expanding"] is False
+    assert _flags(_bars(np.full(30, 100.0)))["warn_vol_expanding"] is None
+
+
+def test_pick_spike():
+    assert _flags(_bars([100.0, 109.0]))["warn_pick_spike"] is True
+    assert _flags(_bars([100.0, 107.0]))["warn_pick_spike"] is False
+    assert _flags(_bars([100.0, 140.0]))["warn_pick_spike"] is None      # split/bonus guard
+    assert _flags(_bars([100.0]))["warn_pick_spike"] is None
+
+
+def _sixty(seed):
+    rng = np.random.default_rng(seed)
+    c = 100 * np.cumprod(1 + rng.normal(0, 0.02, 60))
+    return _bars(c, vol=rng.uniform(5e5, 2e6, 60))
+
+
+def test_flags_ignore_bars_after_pick_day():
+    stock, mkt, sec = _sixty(1), _sixty(2), _sixty(3)
+    p = SESS[40]
+    ep = _ep(rec=str(p.date()))
+    keys = ("warn_thin_volume", "warn_sector_lagging", "warn_vol_expanding", "warn_pick_spike")
+    base = ra.episode_outcome(ep, stock, mkt, sector=sec)
+
+    def bump(df):
+        df = df.copy()
+        later = df.index > p
+        df.loc[later, ["open", "high", "low", "close"]] *= 2
+        df.loc[later, "volume"] *= 10
+        return df
+    moved = ra.episode_outcome(ep, bump(stock), bump(mkt), sector=bump(sec))
+    assert {k: base[k] for k in keys} == {k: moved[k] for k in keys}
+
+
+def test_episode_outcome_stores_warn_columns():
+    o = ra.episode_outcome(_ep(rec=str(SESS[40].date())), _sixty(1), _sixty(2), sector=_sixty(3))
+    assert {"warn_thin_volume", "warn_sector_lagging", "warn_vol_expanding",
+            "warn_pick_spike"} <= set(o)
