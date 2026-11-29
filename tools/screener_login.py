@@ -11,12 +11,12 @@ encryption, so browser_cookie3 can't read the screener.in cookie unprivileged
 screener.in in its OWN Playwright browser profile, YOU log in there (password or
 Google SSO — your call, never automated here), and it reads the resulting
 `sessionid` straight from the browser context and caches it to
-tools/cache/screener_session.json.
+<cache>/screener_session.json.
 
 The profile is PERSISTENT, so after the first login you usually stay logged in
 and re-running this just refreshes the cached cookie in a second.
 
-Modes (all cache to tools/cache/screener_session.json):
+Modes (all cache to <cache>/screener_session.json):
     py -3 tools/screener_login.py --use-profile   # Option B (recommended): reuse
         # your REAL default-browser profile's SSO session. No admin, no re-login.
         # The browser must be CLOSED (profile lock). Auto-detects your default
@@ -40,8 +40,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+from cache_paths import CACHE_ROOT
 
-CACHE_DIR = Path(__file__).resolve().parent / "cache"
+CACHE_DIR = CACHE_ROOT
 CACHE_FILE = CACHE_DIR / "screener_session.json"
 PROFILE_DIR = CACHE_DIR / "pw_screener_profile"
 

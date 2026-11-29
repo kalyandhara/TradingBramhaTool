@@ -16,7 +16,7 @@
  *   band/dir are index-aligned from there, so bar i reads band[i - start].
  *
  * CLI:
- *   node tools/pmax_bands_emit.js tools/cache/pmax_bands.json
+ *   node tools/pmax_bands_emit.js <cache>/pmax_bands.json
  *   node tools/pmax_bands_emit.js out.json --limit 5      # smoke test
  */
 'use strict';

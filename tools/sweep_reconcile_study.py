@@ -35,6 +35,7 @@ import backtest as bt  # noqa: E402
 import chart_tour as ct  # noqa: E402
 import scanner_templates as sc  # noqa: E402
 import tour_base_rates as tbr  # noqa: E402
+from cache_paths import CACHE_ROOT
 
 KEY = "liquidity_sweep_bull"
 SCANNER = "Liquidity Sweep"
@@ -45,8 +46,8 @@ HARNESS_MAX_H = max(bt.DEFAULT_HORIZONS)
 FULL_WINDOW = 10 ** 6
 EVAL_BARS = tbr.EVAL_BARS          # 750
 MIN_BARS = EVAL_BARS + 60          # the tour's own floor
-OUT = HERE / "cache" / "sweep_reconcile.json"
-FRAMES = HERE / "cache" / "sweep_reconcile_frames.pkl"
+OUT = CACHE_ROOT / "sweep_reconcile.json"
+FRAMES = CACHE_ROOT / "sweep_reconcile_frames.pkl"
 
 
 # --------------------------------------------------------------------------- #
@@ -202,7 +203,7 @@ def main(argv: list[str] | None = None) -> dict:
 
     s1_frac = {**s1, "mean20": None if s1["edge20_pct"] is None else s1["edge20_pct"] / 100}
     steps = with_deltas([("S1", s1_frac)] + [(s, agg(rows[s])) for s in ("S2", "S3", "S4", "S5", "S6")])
-    published = json.loads((HERE / "cache" / "tour_base_rates.json").read_text(encoding="utf-8"))
+    published = json.loads((CACHE_ROOT / "tour_base_rates.json").read_text(encoding="utf-8"))
     payload = {
         "asOf": date.today().isoformat(),
         "preregistration": "trading-wiki/wiki/analyses/Sweep-Reconciliation-Pre-Registration.md (d05b294)",

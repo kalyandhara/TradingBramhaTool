@@ -46,6 +46,7 @@ except ImportError:
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 import out_paths as _out
+from cache_paths import CACHE_ROOT
 
 # NSE sectoral index proxies (Yahoo Finance tickers) keyed by screener.in's
 # granular "Industry" label (NOT the broader "Sector" label — screener.in's
@@ -294,7 +295,7 @@ NSE_INDEX_NAMES = {
     "^CNXCONSUM":           "Nifty India Consumption",
 }
 
-_NSE_CACHE_DIR = Path(__file__).resolve().parent / "cache" / "nse_indices"
+_NSE_CACHE_DIR = CACHE_ROOT / "nse_indices"
 
 #: Calendar days to walk back looking for a session file. NSE publishes nothing
 #: on weekends or holidays, so "no file for today" is the normal Sunday state and

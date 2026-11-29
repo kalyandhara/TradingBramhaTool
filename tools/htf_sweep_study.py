@@ -21,11 +21,12 @@ import pandas as pd
 
 import crt_edge_study as ce
 import crt_sweep_overlap as ov
+from cache_paths import CACHE_ROOT
 
 MIN_PIERCE, MAX_PIERCE, MIN_WICK = 0.05, 2.0, 0.5
 GAP = 5
 D_TOL = 2
-CACHE = Path(__file__).resolve().parent / "cache"
+CACHE = CACHE_ROOT
 OUT = CACHE / "htf_sweep_study.json"
 
 

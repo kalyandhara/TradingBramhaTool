@@ -11,7 +11,7 @@ The comparison is on REAL cached bars rather than synthetic ones, because the th
 likely to diverge is the ATR seeding at the epoch boundaries, and that only bites on
 real volatility shifts.
 
-Requires `node` and the cached bars in tools/cache/backtest/. Skips cleanly without them.
+Requires `node` and the cached bars in <cache>/backtest/. Skips cleanly without them.
 """
 
 from __future__ import annotations
@@ -24,9 +24,10 @@ from pathlib import Path
 import pandas as pd
 
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 
 SYMBOLS = ["RELIANCE.NS_1d", "HAL.NS_1d", "_NSEI_1d", "TCS.NS_1d", "INFY.NS_1d"]
 

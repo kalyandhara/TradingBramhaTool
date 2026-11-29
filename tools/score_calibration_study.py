@@ -19,6 +19,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
+from cache_paths import CACHE_ROOT
 
 N_SYMBOLS = 150
 DAYS = 1500
@@ -29,7 +30,7 @@ DRAWS = 2000
 SEED = 172
 MIN_HITS = 90
 MIN_SYMBOLS = 15
-OUT = Path(__file__).resolve().parent / "cache" / "score_calibration_study.json"
+OUT = CACHE_ROOT / "score_calibration_study.json"
 
 
 def _scan_symbol(sym: str) -> list[dict]:

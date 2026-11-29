@@ -64,6 +64,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 try:
     import scanner_templates as sc
@@ -79,7 +80,7 @@ N_BOOT = 2000
 WARMUP = 60
 DISASTER_KS = (2.0, 3.0, 4.0)
 PASS_MAX_LOSS = 0.10     # arm may be at most 0.10R below arm C to "preserve"
-CACHE = Path(__file__).resolve().parent / "cache" / "b41p_trades.csv"
+CACHE = CACHE_ROOT / "b41p_trades.csv"
 
 
 # ---------------------------------------------------------------------------

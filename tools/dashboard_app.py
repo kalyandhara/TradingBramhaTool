@@ -1646,9 +1646,10 @@ def cached_health_basket(size: int):
 @st.cache_data(ttl=3600, show_spinner=False)
 def cached_fno_symbols() -> set[str]:
     """NSE F&O (derivative-eligible) symbols for the Scanner Hub 'F&O only'
-    filter. Reads tools/cache/fno_symbols.json (bare NSE codes). Returns an
+    filter. Reads <cache>/fno_symbols.json (bare NSE codes). Returns an
     empty set if the file is missing/unreadable, in which case the pill hides."""
-    path = Path(__file__).resolve().parent / "cache" / "fno_symbols.json"
+    from cache_paths import CACHE_ROOT
+    path = CACHE_ROOT / "fno_symbols.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         syms = data["symbols"] if isinstance(data, dict) else data
@@ -7662,7 +7663,7 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
             "Register a Windows Scheduled Task that runs all scanners "
             "automatically after market close (default 16:15 IST). "
             "Requires the dashboard Python interpreter and writes results "
-            "to a dated JSON in `tools/cache/`."
+            "to a dated JSON in the cache folder (`cache_paths.CACHE_ROOT`)."
         )
         _sched_time = st.text_input(
             "Run time (HH:MM, 24h)", value="16:15", key="hub_sched_time",
@@ -8131,7 +8132,7 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
                 fno_only = st.toggle(
                     "F&O only", key="hub_fno",
                     help="Limit to NSE F&O (derivative-eligible) names "
-                         f"({len(fno_set)} in tools/cache/fno_symbols.json)",
+                         f"({len(fno_set)} in fno_symbols.json in the cache folder)",
                 ) if fno_set else False
 
                 def _keep(h: dict) -> bool:

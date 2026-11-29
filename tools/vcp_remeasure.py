@@ -82,6 +82,7 @@ import datetime as _dt
 import io
 import os
 import sys
+from cache_paths import CACHE_ROOT
 
 #: Pooled OOS signals below which no tier moves. B-19 called three scanners
 #: TOO FEW SIGNALS at single digits; 100 is the floor at which a per-window
@@ -235,7 +236,7 @@ def main() -> int:
     # guard, which the swap had temporarily switched off.
     try:
         from backtest import format_walk_forward
-        out_dir = os.path.join(os.path.dirname(__file__), "cache", "b19_verdicts")
+        out_dir = str(CACHE_ROOT / "b19_verdicts")
         os.makedirs(out_dir, exist_ok=True)
         path = os.path.join(out_dir, "VCP_Coiling.txt")
         header = "\n".join([

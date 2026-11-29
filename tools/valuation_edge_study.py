@@ -41,9 +41,10 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import eps_history_probe as probe  # noqa: E402
+from cache_paths import CACHE_ROOT
 
-DEEP = HERE / "cache" / "cardinality_deep"
-EARN = HERE / "cache" / "earnings"
+DEEP = CACHE_ROOT / "cardinality_deep"
+EARN = CACHE_ROOT / "earnings"
 MIN_NAMES = 60          # per date, or the date is skipped
 MIN_INDEP = 8
 

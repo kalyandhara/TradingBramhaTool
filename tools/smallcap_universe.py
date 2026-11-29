@@ -25,11 +25,12 @@ import time
 from pathlib import Path
 
 import nse_shareholding_fetch as _nsf   # reuse the warmed NSE session + HEADERS
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache"
+CACHE_DIR = CACHE_ROOT
 CACHE_TTL = 24 * 3600
 
 INDEX_CSV = {

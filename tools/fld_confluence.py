@@ -46,11 +46,12 @@ from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 _log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-MODEL_FILE = HERE / "cache" / "fld_confluence_model.json"
+MODEL_FILE = CACHE_ROOT / "fld_confluence_model.json"
 
 CYCLES: tuple[int, ...] = (20, 40, 80, 160)
 #: Used only until a model is fitted. Picked to be sane, not measured — the UI

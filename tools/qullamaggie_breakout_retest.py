@@ -37,8 +37,9 @@ from scipy import stats as sp_stats
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import qullamaggie_edge_study as qes  # noqa: E402
+from cache_paths import CACHE_ROOT
 
-CACHE = HERE / "cache"
+CACHE = CACHE_ROOT
 IN_SAMPLE = CACHE / "cardinality_deep"
 OOS_DIRS = ("multibagger_bars", "cardinality", "svp_bars")   # tie-break order
 OUT = CACHE / "qm147b_result.json"

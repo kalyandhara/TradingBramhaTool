@@ -60,6 +60,7 @@ from typing import Any
 import numpy as np
 
 import backtest as bt
+from cache_paths import CACHE_ROOT
 
 SETUPS = ("Falling Wedge", "Harmonic Reversal (XABCD)")
 TRAIL_ARMS = ("atr_trail:3", "structure:5", "ema_close:20")
@@ -68,7 +69,7 @@ DAYS = 1500
 MIN_SYMBOLS = 30
 MIN_TRADES = 150
 ALPHA = 0.05 / (len(SETUPS) * len(TRAIL_ARMS))
-OUT = Path(__file__).resolve().parent / "cache" / "exit_model_bakeoff.json"
+OUT = CACHE_ROOT / "exit_model_bakeoff.json"
 
 
 def _t_test(xs: list[float]) -> tuple[float, float]:

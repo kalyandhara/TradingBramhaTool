@@ -29,9 +29,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "multibagger_bars"
+CACHE = CACHE_ROOT / "multibagger_bars"
 
 MIN_BARS = 200          # below this a name cannot carry a 3y-deep event study
 

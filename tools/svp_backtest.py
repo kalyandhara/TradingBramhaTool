@@ -48,9 +48,10 @@ import evwma_vwap_macd_backtest as base
 # The rotation test lives with the study that discovered it was necessary. Imported
 # rather than copied: it is the same statistic, and a second copy would drift.
 from gamma_regime_backtest import _rotation_p, A_GROUP, B_GROUP, SKIP_GROUP
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 
 #: The locked Phase-1 basket (svp_backtest_export.PRIMARY_DAILY). Only daily names are
 #: scored here — the 1h crypto pair is a different regime and deserves its own run.

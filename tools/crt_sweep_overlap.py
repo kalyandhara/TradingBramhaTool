@@ -24,6 +24,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 N_SYMBOLS = 300
 DAYS = 1500
@@ -35,7 +36,7 @@ SUBSET_AT = 0.80
 MIN_EVENTS = 150
 PARITY_N = 10
 PARITY_MAX_DIFF = 0.02
-OUT = Path(__file__).resolve().parent / "cache" / "crt_sweep_overlap.json"
+OUT = CACHE_ROOT / "crt_sweep_overlap.json"
 
 
 def _fetch(sym: str):

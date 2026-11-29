@@ -50,9 +50,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
+from cache_paths import CACHE_ROOT
 
 #: Where the JS runner writes. Same path the SVP page reads.
-DEFAULT_PATH = Path(__file__).resolve().parent / "cache" / "svp_screen.csv"
+DEFAULT_PATH = CACHE_ROOT / "svp_screen.csv"
 
 #: How many weekly sessions the history column shows. The file carries 12; eight
 #: is what the desk asked to read, and a shorter window is a cheaper glance.
@@ -166,8 +167,8 @@ def main() -> int:
         print(f"no screen file at {s['path']}\n")
         print("Build one with:")
         print("  py -3 tools/svp_universe_export.py --index nifty500")
-        print("  node tools/svp_screen_runner.js --dir tools/cache/svp_bars "
-              "--out tools/cache/svp_screen.csv")
+        print(f"  node tools/svp_screen_runner.js --dir \"{CACHE_ROOT / 'svp_bars'}\" "
+              f"--out \"{DEFAULT_PATH}\"")
         return 1
     print(f"{s['n']} symbols · file written {s['age_hours']}h ago · "
           f"history window {HISTORY_WEEKS} weeks\n")

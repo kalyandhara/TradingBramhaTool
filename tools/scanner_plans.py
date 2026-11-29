@@ -55,7 +55,7 @@ from typing import Any, Callable, Iterable, Optional
 HERE = Path(__file__).resolve().parent
 
 #: The census is a RECORD, not a cache, so it lives beside the code and is
-#: committed. `tools/cache/` is gitignored, and a census kept there would leave
+#: committed. `<cache>/` is gitignored, and a census kept there would leave
 #: the ratchet below silently SKIPPING on any fresh checkout -- a ratchet that
 #: skips is decoration, which is the B-87 lesson about ceilings set far above
 #: reality. Committed, it is also diffable: a scanner losing its plan shows up as

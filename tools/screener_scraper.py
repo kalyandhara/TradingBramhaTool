@@ -32,6 +32,7 @@ from urllib.parse import quote
 import requests
 import pandas as pd
 from bs4 import BeautifulSoup
+from cache_paths import CACHE_ROOT
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SCREENER_BASE = "https://www.screener.in"
@@ -237,7 +238,7 @@ def fetch_fundamental_safe_symbols(
 # These read the "Pledged Percentage" sub-row of the company page's shareholding
 # table (present in the server-rendered #quarterly-shp DOM even when collapsed)
 # and cache it on disk, since pledge is quarterly data that changes rarely.
-PLEDGE_CACHE_DIR = Path(__file__).resolve().parent / "cache" / "pledge"
+PLEDGE_CACHE_DIR = CACHE_ROOT / "pledge"
 
 
 def _pledge_cache_path(symbol: str) -> Path:

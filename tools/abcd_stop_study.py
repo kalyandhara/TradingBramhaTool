@@ -28,6 +28,7 @@ import numpy as np
 
 import backtest as bt
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 BASE = "Harmonic Reversal (XABCD)"
 ARMS = {"A0": ("_B132 AB=CD card stop", None),
@@ -37,7 +38,7 @@ PANEL = (300, 500)            # nifty500 slice [300:500] — names 301-500
 DAYS = 1500
 ALPHA_ARM, ALPHA_OWN = 0.025, 0.05
 MIN_SYMBOLS, MIN_TRADES = 30, 150
-OUT = Path(__file__).resolve().parent / "cache" / "abcd_stop_study.json"
+OUT = CACHE_ROOT / "abcd_stop_study.json"
 
 _base_fn = sc.SCANNERS[BASE]["fn"]
 _memo: dict = {}

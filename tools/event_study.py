@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ SECTORS: list[str] = ["^NSEBANK", "^CNXIT", "^CNXPHARMA", "^CNXFMCG", "^CNXMETAL
 #: Rate-sensitive basket for the MPC directional tests (equal-weighted).
 BASKET: list[str] = ["^NSEBANK", "^CNXPSUBANK", "^CNXREALTY", "^CNXAUTO",
                      "NIFTY_FIN_SERVICE.NS"]
-DEFAULT_CACHE = Path(__file__).resolve().parent / "cache" / "event_study"
+DEFAULT_CACHE = CACHE_ROOT / "event_study"
 
 #: Allowed labels per event type. A label outside these is an error, not a
 #: silently new bucket — a typo would otherwise become its own tiny sample.

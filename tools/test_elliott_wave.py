@@ -23,10 +23,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
 JS = str(HERE / "elliott_wave.js").replace("\\", "/")
-FIXTURE = HERE / "cache" / "fixtures" / "nifty_15m_2026-10-03_08.json"
+FIXTURE = CACHE_ROOT / "fixtures" / "nifty_15m_2026-10-03_08.json"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None,
                                 reason="node not available")
 

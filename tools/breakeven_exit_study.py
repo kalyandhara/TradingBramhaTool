@@ -59,6 +59,7 @@ import backtest as bt
 import screener_pipeline as sp
 import nse_universe as _nu
 from opportunity_hub import MEASURED_EDGE_SCANNERS
+from cache_paths import CACHE_ROOT
 
 # ---------------------------------------------------------------------------
 # Registration constants (never modify after first run)
@@ -70,7 +71,7 @@ DAYS = 1500
 ALPHA = 0.05 / (len(SETUPS) * len(K_ARMS))   # Bonferroni: 0.0083
 MIN_SYMBOLS = 30
 MIN_TRADES = 150
-OUT = Path("cache/be_study.json")
+OUT = CACHE_ROOT / "be_study.json"
 
 
 # ---------------------------------------------------------------------------

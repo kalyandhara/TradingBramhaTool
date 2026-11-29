@@ -56,9 +56,10 @@ if __name__ == "__main__":
 
 import backtest as bt
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OUT_DIR = HERE / "cache" / "bilateral_expansion"
+OUT_DIR = CACHE_ROOT / "bilateral_expansion"
 
 
 def _out_path(symbols: int, days: int) -> "Path":

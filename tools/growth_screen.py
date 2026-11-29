@@ -43,12 +43,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-SNAPSHOT = HERE / "cache" / "growth_snapshot.json"
+SNAPSHOT = CACHE_ROOT / "growth_snapshot.json"
 UNIVERSES = {
-    "nifty500": HERE / "cache" / "nse_nifty500_constituents.json",
-    "totalmarket": HERE / "cache" / "nse_niftytotalmarket_constituents.json",
+    "nifty500": CACHE_ROOT / "nse_nifty500_constituents.json",
+    "totalmarket": CACHE_ROOT / "nse_niftytotalmarket_constituents.json",
 }
 PASS, FAIL, UNKNOWN = "PASS", "FAIL", "UNKNOWN"
 log = logging.getLogger(__name__)

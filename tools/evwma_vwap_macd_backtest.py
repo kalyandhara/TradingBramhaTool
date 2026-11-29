@@ -45,9 +45,10 @@ from pathlib import Path
 import numpy as np
 
 from funnel_backtest import _welch_p
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 
 DEFAULT_HORIZONS = (5, 10, 20, 60)
 WARMUP = 60            # sumLength(30) + slow EMA(20) + slack; the JS emits nothing earlier

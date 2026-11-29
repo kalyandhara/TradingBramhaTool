@@ -22,9 +22,10 @@ import json
 import os
 import re
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache" / "llm"
+CACHE_DIR = CACHE_ROOT / "llm"
 BASES: tuple[str, ...] = tuple(b for b in (os.environ.get("LLM_BASE_URL"),
                                            "http://localhost:5173/v1",
                                            "http://localhost:1234/v1") if b)

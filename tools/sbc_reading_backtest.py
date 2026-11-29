@@ -54,9 +54,10 @@ if __name__ == "__main__":
 
 import backtest as bt
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OUT_DIR = HERE / "cache" / "sbc_reading"
+OUT_DIR = CACHE_ROOT / "sbc_reading"
 
 HORIZONS = (5, 10, 20, 60)
 PRIMARY_H = 20

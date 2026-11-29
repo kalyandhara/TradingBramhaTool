@@ -41,12 +41,13 @@ import datetime as dt
 import json
 import sys
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-EARN = HERE / "cache" / "earnings"
-PIT = HERE / "cache" / "pit_quality"
-N500 = HERE / "cache" / "nse_nifty500_constituents.json"
-SCR = HERE / "cache" / "screener_eps"
+EARN = CACHE_ROOT / "earnings"
+PIT = CACHE_ROOT / "pit_quality"
+N500 = CACHE_ROOT / "nse_nifty500_constituents.json"
+SCR = CACHE_ROOT / "screener_eps"
 
 MIN_YEARS = 8
 COVERAGE_BAR = 0.60

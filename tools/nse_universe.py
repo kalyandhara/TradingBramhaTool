@@ -39,11 +39,12 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE      = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache"
+CACHE_DIR = CACHE_ROOT
 #: Constituent lists are reconstituted about twice a year; a week is generous
 #: and still means a rename cannot go stale for a whole quarter.
 CACHE_TTL = 7 * 24 * 3600

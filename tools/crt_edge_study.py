@@ -24,13 +24,14 @@ import numpy as np
 import pandas as pd
 
 import crt_sweep_overlap as ov
+from cache_paths import CACHE_ROOT
 
 HORIZONS = (10, 20, 60)
 PRIMARY = 20
 ALPHA = 0.025
 COVER_TOL = 5
 MIN_SYMBOLS, MIN_EVENTS = 30, 300
-OUT = Path(__file__).resolve().parent / "cache" / "crt_edge_study.json"
+OUT = CACHE_ROOT / "crt_edge_study.json"
 
 
 def one(sym: str) -> dict | None:

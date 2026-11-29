@@ -36,9 +36,10 @@ import numpy as np
 import pandas as pd
 
 import renko_regime_study as reg
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "cardinality_deep"
+CACHE = CACHE_ROOT / "cardinality_deep"
 WARMUP = 60
 HORIZON = 20
 PIVOT_LEN = 5

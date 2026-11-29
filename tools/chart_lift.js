@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { CACHE_ROOT } = require('./cache_paths');
 
 const HERE = __dirname;
 
@@ -38,4 +39,4 @@ const chartFns = new Function(
   'return {atrSeries, pmaxSeries};'
 )();
 
-module.exports = { liftFunction, chartFns, CACHE: path.join(HERE, 'cache', 'cardinality') };
+module.exports = { liftFunction, chartFns, CACHE: path.join(CACHE_ROOT, 'cardinality') };

@@ -55,11 +55,12 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE      = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache" / "earnings"
+CACHE_DIR = CACHE_ROOT / "earnings"
 #: Result dates move quarterly, but during a results season a fresh report can
 #: land intraday — half a day keeps the scanner current without re-fetching a
 #: 25-row table on every rerun of a 200-name universe.

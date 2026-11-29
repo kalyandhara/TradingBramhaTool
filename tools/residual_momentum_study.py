@@ -19,12 +19,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy import stats
+from cache_paths import CACHE_ROOT
 
 N_SYMBOLS, DAYS = 300, 1500
 STEP, H = 21, 21
 LOOK, SKIP, MIN_SHARED = 252, 21, 200
 WARM = 273
-OUT = Path(__file__).resolve().parent / "cache" / "residual_momentum_study.json"
+OUT = CACHE_ROOT / "residual_momentum_study.json"
 
 
 def resid_score(r: np.ndarray, m: np.ndarray) -> float | None:

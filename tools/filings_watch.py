@@ -38,11 +38,12 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-ALERT_DIR = HERE / "cache" / "alerts"
+ALERT_DIR = CACHE_ROOT / "alerts"
 SEEN_PATH = ALERT_DIR / "filings_seen.json"
 FEED_PATH = ALERT_DIR / "filings.jsonl"
 SEEN_KEEP = 2000                       # newest keys kept; a day is ~250 filings

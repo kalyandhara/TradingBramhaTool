@@ -44,6 +44,7 @@ import pandas as pd
 import backtest as bt
 import plan_baseline as pb
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 PANEL = (0, 300)
 #: Amendment 2 (2026-11-03): the placebo gate is read on a panel the zero-drift
@@ -56,12 +57,12 @@ PLACEBO_MAX_D = 0.05
 NOISE_STOP = 0.60
 PLACEBO = "_B183 Placebo"
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "cache" / "plan_baseline_study.json"
+OUT = CACHE_ROOT / "plan_baseline_study.json"
 #: The panel's frames, fetched once by main() and handed to the worker processes.
 #: Written and read only by this script (same machine, same run), never fetched
 #: from elsewhere, which is why pickle is acceptable here.
-FRAMES = HERE / "cache" / "plan_baseline_frames.pkl"
-GATE_FRAMES = HERE / "cache" / "plan_baseline_gate_frames.pkl"
+FRAMES = CACHE_ROOT / "plan_baseline_frames.pkl"
+GATE_FRAMES = CACHE_ROOT / "plan_baseline_gate_frames.pkl"
 CENSUS = HERE / "scanner_plan_coverage.json"
 COMMON = dict(cost_model=bt.COST_INDIAN, signal_mode="fresh", fill_model="market",
               keep_trades=True)

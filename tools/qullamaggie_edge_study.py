@@ -38,10 +38,11 @@ from scipy import stats as sp_stats
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import scanner_templates as st  # noqa: E402
+from cache_paths import CACHE_ROOT
 
-CACHE = HERE / "cache" / "cardinality_deep"
-EARN = HERE / "cache" / "earnings"
-OUT = HERE / "cache" / "qm147_result.json"
+CACHE = CACHE_ROOT / "cardinality_deep"
+EARN = CACHE_ROOT / "earnings"
+OUT = CACHE_ROOT / "qm147_result.json"
 
 HORIZONS = (5, 10, 20, 60)
 DECISIVE = 20

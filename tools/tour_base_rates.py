@@ -4,7 +4,7 @@
 
 Runs the SAME `chart_tour.DETECTORS` the tour draws with over the B-165 panel
 (nifty500 first 300, last 750 daily bars, `crt_sweep_overlap._fetch`) and writes
-`tools/cache/tour_base_rates.json`, which `/api/tour` reads.
+`<cache>/tour_base_rates.json`, which `/api/tour` reads.
 
 The rules are fixed in the spec (§3) and pre-registered on the wiki before the
 first real run:
@@ -33,9 +33,10 @@ import numpy as np
 import pandas as pd
 
 import chart_tour as ct
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "cache" / "tour_base_rates.json"
+OUT = CACHE_ROOT / "tour_base_rates.json"
 HORIZONS = (5, 20, 60)
 WINDOW = ct.DETECTOR_WINDOW  # bars each point-in-time evaluation sees — the same window the live tour uses
 EVAL_BARS = 750

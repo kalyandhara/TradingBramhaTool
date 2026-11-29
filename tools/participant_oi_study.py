@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import participant_oi as poi  # noqa: E402
 from gamma_regime_backtest import _rotation_p, A_GROUP, B_GROUP  # noqa: E402
+from cache_paths import CACHE_ROOT
 
 EXTREME = 0.15
 HORIZONS = (10, 20)
@@ -36,11 +37,11 @@ PRIOR = 20
 ALPHA = 0.05
 MIN_DAYS, MIN_EPISODES = 30, 3
 EPISODE_GAP = 10
-OUT = HERE / "cache" / "participant_oi_study.json"
+OUT = CACHE_ROOT / "participant_oi_study.json"
 
 
 def _nifty() -> pd.Series:
-    bars = json.loads((HERE / "cache" / "cardinality_deep" / "NIFTYBEES_1d.json")
+    bars = json.loads((CACHE_ROOT / "cardinality_deep" / "NIFTYBEES_1d.json")
                       .read_text(encoding="utf-8"))["bars"]
     s = pd.Series({datetime.fromtimestamp(b["time"], timezone.utc).date(): float(b["close"])
                    for b in bars if b.get("close")})

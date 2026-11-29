@@ -33,6 +33,7 @@ import reversal_calendar as rev_cal
 import scanner_templates as sc
 import harmonic_patterns as hp
 import projection as proj
+from cache_paths import CACHE_ROOT
 
 logging.basicConfig(
     level=logging.INFO,
@@ -1237,7 +1238,7 @@ def api_bull_trap():
 
 #: B-186: the tour's measured base rates, written by tour_base_rates.py. Re-read
 #: when its mtime changes, so a refresh needs no server restart.
-TOUR_RATES_PATH = HERE / "cache" / "tour_base_rates.json"
+TOUR_RATES_PATH = CACHE_ROOT / "tour_base_rates.json"
 _tour_rates_cache: dict = {"mtime": None, "path": None, "data": None}
 
 
