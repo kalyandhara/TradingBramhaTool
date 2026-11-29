@@ -17,6 +17,9 @@ OneDrive, written once and never modified — safe for OneDrive):
     PRAGMA quick_check. Secrets in `settings` (SECRET_SETTINGS) are blanked in
     the copy with secure_delete + VACUUM, so the value is not left in free
     pages. Restoring therefore means re-entering those two values.
+    The copies are prepared in a LOCAL staging dir (next to the cache, not
+    synced), so an un-blanked copy never reaches OneDrive. Fail closed: if any
+    copy fails its check, no zip is published and rotation does not run.
     Rotation keeps 7 daily, the newest of 4 weeks and of 6 months.
   * cache/ — an incremental mirror of the category-(b) cache: the keep-forever
     folders named in retention.RULES plus loose files in the cache root, minus
@@ -31,6 +34,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import tempfile
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -79,25 +83,43 @@ def _copy_db(src: Path, dst: Path) -> str:
     return f"{src.name}: {check}"
 
 
-def backup_dbs(tools: Path, out_dir: Path, day: date) -> tuple[Path, list[str]]:
+class BackupCheckFailed(RuntimeError):
+    """A DB copy failed quick_check; nothing was published."""
+
+
+def default_staging_parent() -> Path:
+    """Where un-blanked DB copies live while being prepared: local, NOT synced.
+    The copies hold the live secrets until _copy_db blanks them, so they must
+    never sit in the OneDrive backup root."""
+    return CACHE_ROOT.parent
+
+
+def backup_dbs(tools: Path, out_dir: Path, day: date, *,
+               staging_parent: Path | None = None) -> tuple[Path, list[str]]:
+    """Copy, blank and check every DB in a local staging dir, then publish ONE
+    finished zip into `out_dir`. If any copy fails its check, nothing is
+    published and BackupCheckFailed is raised (fail closed)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    staging = out_dir / ".staging"
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir()
+    parent = staging_parent or default_staging_parent()
+    parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix="backup_staging_", dir=parent))
     final = out_dir / f"TradingBramha-db-{day.isoformat()}.zip"
     tmp = final.with_name(final.name + ".tmp")
     notes = []
     try:
         for src in sorted(tools.glob("*.db")):
             notes.append(_copy_db(src, staging / src.name))
+        bad = [n for n in notes if not n.endswith(": ok")]
+        if bad:
+            raise BackupCheckFailed("; ".join(bad))
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             for f in sorted(staging.iterdir()):
                 zf.write(f, f.name)
         os.replace(tmp, final)
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
         if tmp.exists():
             tmp.unlink()
+        shutil.rmtree(staging)          # loud: a leftover copy must surface
     return final, notes
 
 
@@ -194,13 +216,14 @@ def main(argv: list[str] | None = None) -> int:
         z, notes = backup_dbs(HERE, root / "db", date.today())
         for note in notes:
             print(f"  {note}")
-            ok = ok and note.endswith(": ok")
+        # Rotation runs only after a good zip is published: a failing night
+        # must never age out the last good backups.
         removed = rotate(root / "db")
         db_part = (f"db zip {z.stat().st_size / 1e6:.1f} MB ({len(notes)} DBs, "
-                   f"{'checks ok' if ok else 'CHECK FAILED'}) · rotated {len(removed)}")
-    except (OSError, sqlite3.Error) as e:
+                   f"checks ok) · rotated {len(removed)}")
+    except (OSError, sqlite3.Error, BackupCheckFailed) as e:
         ok = False
-        db_part = f"DB BACKUP FAILED: {type(e).__name__}: {e}"
+        db_part = f"DB BACKUP FAILED (nothing published, no rotation): {type(e).__name__}: {e}"
     if args.no_mirror:
         mirror_part = "mirror skipped"
     else:

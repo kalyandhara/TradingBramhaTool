@@ -35,9 +35,9 @@ def _dbs(tools: Path) -> None:
 
 
 def test_db_zip_is_consistent_and_secrets_are_blanked(tmp_path):
-    tools, dest = tmp_path / "tools", tmp_path / "bk"
+    tools, dest, local = tmp_path / "tools", tmp_path / "bk", tmp_path / "local"
     _dbs(tools)
-    z, notes = bk.backup_dbs(tools, dest / "db", date(2026, 11, 29))
+    z, notes = bk.backup_dbs(tools, dest / "db", date(2026, 11, 29), staging_parent=local)
     assert z.name == "TradingBramha-db-2026-11-29.zip"
     out = tmp_path / "x"
     with zipfile.ZipFile(z) as zf:
@@ -56,7 +56,41 @@ def test_db_zip_is_consistent_and_secrets_are_blanked(tmp_path):
                        ).fetchone()[0] == SECRET
     con.close()
     assert all("ok" in n for n in notes)
-    assert not list((dest / "db").glob("*.tmp")) and not (dest / "db" / ".staging").exists()
+    # only the finished zip ever lands in the synced root; staging is cleaned up
+    assert [p.name for p in (dest / "db").iterdir()] == [z.name]
+    assert list(local.iterdir()) == []
+
+
+def test_staging_is_local_not_in_the_synced_backup_root():
+    assert bk.default_staging_parent() == bk.CACHE_ROOT.parent
+    assert bk.default_backup_root() not in bk.default_staging_parent().parents
+
+
+def test_failed_check_publishes_nothing(tmp_path, monkeypatch):
+    tools, out, local = tmp_path / "tools", tmp_path / "bk" / "db", tmp_path / "local"
+    _dbs(tools)
+    monkeypatch.setattr(bk, "_copy_db", lambda src, dst: (
+        dst.write_bytes(b"x"), f"{src.name}: *** corrupt")[1])
+    try:
+        bk.backup_dbs(tools, out, date(2026, 11, 29), staging_parent=local)
+        raise AssertionError("expected BackupCheckFailed")
+    except bk.BackupCheckFailed as e:
+        assert "corrupt" in str(e)
+    assert list(out.iterdir()) == [] and list(local.iterdir()) == []
+
+
+def test_failed_backup_does_not_rotate(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TRADING_BACKUP_DIR", str(tmp_path / "bk"))
+    rotated = []
+
+    def boom(*a, **k):
+        raise bk.BackupCheckFailed("x.db: corrupt")
+
+    monkeypatch.setattr(bk, "backup_dbs", boom)
+    monkeypatch.setattr(bk, "rotate", lambda d: rotated.append(d) or [])
+    assert bk.main(["--no-mirror"]) == 1
+    assert rotated == []
+    assert "nothing published, no rotation" in capsys.readouterr().out
 
 
 def test_keep_set_is_7_daily_4_weekly_6_monthly():
