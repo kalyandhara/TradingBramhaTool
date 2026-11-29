@@ -208,6 +208,15 @@ def test_write_bat_uses_plain_crlf(monkeypatch, tmp_path):
     assert raw.count(b"\n") == raw.count(b"\r\n") > 10
 
 
+def test_retention_is_weekly_after_the_backup():
+    b, r = sch.JOBS["backup"], sch.JOBS["retention"]
+    assert b.default_time > sch.JOBS["rec_rescore"].default_time
+    assert "SUN" in b.days and r.days == "SUN" and r.default_time > b.default_time
+    assert _flag(sch.register_argv(r), "/d") == "SUN"
+    assert "retention.py" in r.command and "--apply" in r.command
+    assert "backup.py" in b.command
+
+
 def test_rescore_runs_after_the_audit():
     j = sch.JOBS["rec_rescore"]
     assert j.kind == "daily" and j.default_time > sch.JOBS["rec_audit"].default_time

@@ -278,6 +278,37 @@ JOBS: dict[str, JobSpec] = {
         # After rec_audit (17:30), the last job that writes something it reads.
         default_time="17:45",
     ),
+    "backup": JobSpec(
+        id="backup",
+        label="Backup (DBs + keep-forever cache)",
+        desc="Copies every tools/*.db with SQLite's online backup (consistent "
+             "mid-write), blanks the stored screener session and Gmail app "
+             "password in the copy, zips it to TradingBramha-backup\\db (7 daily, "
+             "4 weekly, 6 monthly), and mirrors the keep-forever cache to "
+             "TradingBramha-backup\\cache. Policy: DATA_RETENTION_POLICY.md. ~1 min.",
+        task_name="TradingBramha-Backup",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "backup.py"}"',
+        # After rec_rescore (17:45, ~15 min), the last job that writes a DB.
+        default_time="18:15",
+        days="MON,TUE,WED,THU,FRI,SAT,SUN",
+    ),
+    "retention": JobSpec(
+        id="retention",
+        label="Data Retention (weekly)",
+        desc="Applies DATA_RETENTION_POLICY.md: ages out re-fetchable cache files, "
+             "gzips scanner snapshots after 14 days, trims job_runs / fetch_log / "
+             "alert feeds and oversized logs, clears the screener profile's render "
+             "cache. Removed files and rows go to retention_trash for 14 days. "
+             "Ledgers and study output are never touched. "
+             "`py -3 tools/retention.py` (no --apply) is the dry run.",
+        task_name="TradingBramha-Retention",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "retention.py"}" --apply',
+        # Sunday, after that night's backup (18:15).
+        default_time="18:45",
+        days="SUN",
+    ),
     # batch_screener (scanner_batch_runner.py, added 2026-10-12) was listed here
     # as "replacing" daily_scanner but was never registered and never ran, while
     # the hub showed it as a second scanner job. Removed from the registry
