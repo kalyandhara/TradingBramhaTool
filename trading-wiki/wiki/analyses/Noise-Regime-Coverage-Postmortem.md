@@ -32,7 +32,8 @@ hidden small/micro-cap multibaggers never enter the field of view.*
 The concept is not absent — `multibagger_candidates.py` is a genuine small/mid-cap
 screen (MCap < ₹20,000 Cr, ROCE > 15, OPM > 10, D/E < 1, 3-yr sales > 15%, fresh
 FII+DII buying) — **but it is a standalone, screener.in-cookie-gated entry under
-"Other Screeners"**, not part of the daily funnel, its persistence, or its ranking.
+"Other Screeners"** (that page was removed 2026-11-29, so the screen is no longer
+reachable from the desk), not part of the daily funnel, its persistence, or its ranking.
 And it predates the free NSE promoter/pledge work: its own header says pledge is
 "not reliably scrapable" — which is **no longer true** (we now read promoter % and
 pledge % free from NSE, see [[analyses/Open-Backlog]] red-flags work).

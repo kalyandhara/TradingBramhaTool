@@ -6,8 +6,8 @@ SR-0. Why this exists
 from `nseindia.com/api/quote-equity`. That endpoint now returns **403 for every
 symbol** (verified 2026-08-01 across RELIANCE / TCS / TITAN / HDFCBANK /
 SUNPHARMA / TATASTEEL — 6 of 6). Because `build_dataset` *skips* any symbol whose
-industry or cap is None, the whole Other Screeners -> Pipeline -> Sector Rotation
-path had been producing an **empty frame** — no error, just no rows. That is the
+industry or cap is None, the whole screener -> Pipeline -> Sector Rotation path
+(on a desk page since removed, 2026-11-29) had been producing an **empty frame** — no error, just no rows. That is the
 same failure shape the wiki log records for DS-2, one layer down.
 
 NSE's index-constituent archive CSVs are not behind the API gateway and carry the

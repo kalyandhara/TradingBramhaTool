@@ -4,8 +4,7 @@ dashboard_app.py
 Manual-trigger Streamlit dashboard for the screener pipeline + per-stock analyzer.
 
 Wraps the existing CLI tools (screener_pipeline.py, screener_scraper.py,
-multibagger_candidates.py, promoter_profit_surprise.py, nse_shareholding_fetch.py,
-sector_rotation.py, sector_rotation_trail.py, ew_module.py) without duplicating
+nse_shareholding_fetch.py, sector_rotation.py, sector_rotation_trail.py, ew_module.py) without duplicating
 their logic — every tab below just calls the same functions those scripts already
 expose, then renders the result.
 
@@ -41,8 +40,6 @@ import timeframe_board as tfb
 import horizon_geometry as hgeo
 import opportunity_hub as oh
 import screener_scraper as ss
-import multibagger_candidates as mb
-import promoter_profit_surprise as pps
 import nse_shareholding_fetch as nse
 import sector_rotation as secrot
 import sector_rotation_trail as secrot_trail
@@ -1085,7 +1082,7 @@ def _symbol_jump_from_box() -> None:
 # must match a "if current_page == '...':" block below exactly.
 # ──────────────────────────────────────────────────────────────────────────────
 PAGE_GROUPS = {
-    "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Other Screeners", "Scanner Hub",
+    "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Scanner Hub",
                          "Breakout Scans", "High-Growth Screener", "SVP Structure"],
     "Market Intel":     ["Market Health", "Market Sentiment", "India Market Intel", "OI Momentum"],
     "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
@@ -1104,7 +1101,6 @@ PAGE_BLURBS = {
     "Delete Funnel":        "SCAN · Technofunda 8-filter noise sieve — deletes to a shortlist",
     "Hidden Treasures":     "SCAN · Small/micro-cap conviction screen — ownership + quality",
     "Screener":             "SCAN — start here · The core NSE screen with the saved pipeline",
-    "Other Screeners":      "SCAN · Ownership pipeline, sector rotation, bulk data",
     # COMPUTED, not typed. This read "24 pattern scanners" against a registry of  # claims-lint: checked B-79
     # 46 -- stale since whenever the 25th shipped, and sitting one hover away
     # from a Home tile that counts the registry correctly (B-79).
@@ -9528,6 +9524,8 @@ if current_page == "Sector Map":
 
     # Legacy path — kept working rather than deleted: an existing screener.in
     # export is still a valid input, and `load_wide_export` reads both shapes.
+    # Nothing writes new exports any more (the page that did was removed
+    # 2026-11-29), so this only re-runs on files already on disk.
     export_files = _out.find("screener_export_*.csv")
     col_regen, col_src = st.columns([1, 3])
     with col_regen:
@@ -9538,15 +9536,15 @@ if current_page == "Sector Map":
                 "Re-run sector_rotation + sector_rotation_trail on the most recent "
                 "screener export to produce a fresh dated orbit map."
                 if export_files else
-                "No screener_export_*.csv found. Run a screener.in query in "
-                "Other Screeners → Pipeline → Sector Rotation first."
+                "No screener_export_*.csv found. Use 🛰 Rebuild from NSE "
+                "filings above instead."
             ),
         )
     with col_src:
         if export_files:
             st.caption(f"Regenerate source: `{export_files[0].name}`")
         else:
-            st.caption("No screener export found yet — run one in **Other Screeners** first.")
+            st.caption("No legacy screener export on disk — use **🛰 Rebuild from NSE filings** above.")
 
     if regen_clicked and export_files:
         try:
@@ -9574,8 +9572,7 @@ if current_page == "Sector Map":
     else:
         st.info(
             "No orbit chart found yet. "
-            "Go to **Other Screeners** → run a screener.in query → **Pipeline → Sector Rotation** "
-            "to generate it."
+            "Use **🛰 Rebuild from NSE filings** above to generate it."
         )
 
     # Saved sector rotation table — follow the selected orbit snapshot's date when possible

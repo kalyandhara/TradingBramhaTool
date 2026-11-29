@@ -34,7 +34,7 @@ mapping it ([[#B-105]]).
 | Page | Role |
 |---|---|
 | Screener | the core NSE screen with the saved pipeline — the canonical SCAN |
-| Other Screeners | ownership pipeline, sector rotation, bulk data |
+| Other Screeners *(removed 2026-11-29)* | ownership pipeline, sector rotation, bulk data |
 | High-Growth Screener | quality-growth floors (ROE / ROCE / OPM) |
 | Hidden Treasures | small/micro-cap ownership + quality screen |
 | Breakout Scans | external new-high feeds (Chartink / TradingView) |
