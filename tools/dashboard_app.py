@@ -41,6 +41,7 @@ import horizon_geometry as hgeo
 import opportunity_hub as oh
 import screener_scraper as ss
 import nse_shareholding_fetch as nse
+import nse_universe as nu
 import sector_rotation as secrot
 import sector_rotation_trail as secrot_trail
 import portfolio_db as db
@@ -7444,11 +7445,13 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
     screener_res = st.session_state.get("screener_results")
     universe_mode = st.radio(
         "Universe",
-        ["Full Market (Bhavcopy)", "Screener results", "Manual symbols"],
+        ["Full Market (Bhavcopy)", "Screener results", "Watchlist", "Index",
+         "Manual symbols"],
         key="hub_universe_mode",
         help="Full Market pulls NSE's daily bhavcopy (whole exchange) and takes "
              "the top-N most-traded symbols — not limited to the ~250-stock daily "
-             "pipeline list.",
+             "pipeline list. Watchlist scans the names already on your watchlist. "
+             "Index scans an NSE index's constituents (default NIFTY 500).",
     )
 
     universe: list[str] = []
@@ -7477,6 +7480,31 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
             st.caption(f"Universe: {len(universe)} stocks from screener")
         else:
             st.caption("No screener results yet — run the Daily Screener Pipeline first.")
+    elif universe_mode == "Watchlist":
+        _wl = db.get_watchlist()
+        if not _wl.empty:
+            universe = sorted(_wl["symbol"].dropna().unique().tolist())
+            st.caption(f"Universe: {len(universe)} watchlist names")
+        else:
+            st.info("Watchlist is empty — add names from the Stock Analyzer or Scanner Hub cards.")
+    elif universe_mode == "Index":
+        _idx = st.selectbox(
+            "Index", ["NIFTY 500", "NIFTY 50", "NIFTY Bank", "NIFTY Midcap 150",
+                      "NIFTY Smallcap 250"],
+            key="hub_index",
+            help="Constituents fetched from NSE's index CSV (cached for 1 hour).",
+        )
+        _idx_key = {"NIFTY 500": "nifty500", "NIFTY 50": "nifty50",
+                    "NIFTY Bank": "niftybank", "NIFTY Midcap 150": "niftymidcap150",
+                    "NIFTY Smallcap 250": "niftysmallcap250"}[_idx]
+        with st.spinner(f"Loading {_idx} constituents…"):
+            try:
+                universe = nu.symbols(_idx_key)
+            except Exception as exc:
+                st.error(f"Index fetch failed: {exc}")
+                universe = []
+        st.caption(f"Universe: {len(universe)} {_idx} constituents" if universe
+                   else f"No constituents loaded for {_idx}.")
     else:
         raw = st.text_area("Symbols (comma / newline)", key="hub_manual", height=80)
         universe = [s.strip().upper() for s in raw.replace(",", "\n").splitlines() if s.strip()]

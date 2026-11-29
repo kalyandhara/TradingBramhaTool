@@ -42,7 +42,7 @@ def _q(v: float | None, suffix: str = "", dp: int = 2) -> str | None:
     return None if v is None else f"{v:,.{dp}f}{suffix}"
 
 
-def _median_pe_history(deep: dict | None, closes: pd.DataFrame | None,
+def _median_pe_history(deep: dict | None, closes: pd.Series | pd.DataFrame | None,
                        years: int = 3) -> float | None:
     """Median year-end PE over the last `years` annual periods.
 
@@ -54,12 +54,12 @@ def _median_pe_history(deep: dict | None, closes: pd.DataFrame | None,
     """
     if deep is None or closes is None:
         return None
-    band = fpan.pe_at_year_ends(deep.get("annual") or [], closes)
+    close = closes["close"] if isinstance(closes, pd.DataFrame) else closes
+    band = fpan.pe_at_year_ends(deep.get("annual") or [], close)
     if len(band) < years:
         return None
     pes = [b["pe"] for b in band[:years]]
     return round(_stats.median(pes), 1)
-
 
 def render_fundamental_header(symbol: str, df: pd.DataFrame,
                               fundamentals: dict, deep: dict) -> None:
