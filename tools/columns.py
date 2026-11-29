@@ -187,6 +187,14 @@ COLUMNS: dict[str, ColSpec] = {
         "Close-to-close return of the session AFTER the results date — the "
         "reaction for a post-close announcement, which is the common case.",
         "number", fmt="%.2f%%", width="small", tone="signed"),
+    "earn_season": ColSpec(
+        "Results",
+        "Last results date, a ✓ when it fell this calendar quarter, and the "
+        "d0..d+5 abnormal return vs NIFTY 50 (event_cascade._car_z). Blank when "
+        "there is no cached calendar or not enough history to compute the CAR. "
+        "A VIEW, not a signal — no entry, stop or target, and nothing here has "
+        "been measured as a ranking input.",
+        "text", width="medium"),
 
     # ── trend / structure ─────────────────────────────────────────────────────
     "rsi": ColSpec(

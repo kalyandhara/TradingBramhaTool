@@ -4098,6 +4098,46 @@ def _earn_cols(symbol, df) -> dict:
     }
 
 
+def _quarter(d: date) -> tuple[int, int]:
+    """Calendar quarter of a date, as (year, 1-4)."""
+    return (d.year, (d.month - 1) // 3 + 1)
+
+
+def _earn_season_cell(past_earn: date | None, df: pd.DataFrame,
+                      nifty: pd.DataFrame) -> str:
+    """B-195 — one results-season cell for a Watchlist row.
+
+    "DD-Mon · ✓ CAR:+2.4%" when there is a cached results date and enough
+    history to compute the d0..d+5 abnormal return vs NIFTY 50
+    (`event_cascade._car_z`); just the date when CAR cannot be computed; blank
+    when there is no calendar at all. The ✓ marks a result that fell this
+    calendar quarter.
+
+    Nothing here is a signal — no entry, stop or target, unmeasured as a
+    ranking input (columns.py spec states this explicitly).
+    """
+    if past_earn is None:
+        return ""
+    try:
+        import event_cascade as _ecasc
+        import event_study as _es
+        when = pd.Timestamp(past_earn)
+        closes = pd.concat(
+            {"stock": df["close"], _es.MARKET: nifty["close"]}, axis=1).dropna()
+        closes.columns = ["stock", _es.MARKET]
+        if closes.empty or len(closes) < 60:
+            return str(past_earn)
+        pr = _es.pair_returns(closes, "stock", _es.MARKET)
+        cz = _ecasc._car_z(pr, when)
+        if cz is None:
+            return str(past_earn)
+        car, _z = cz
+        tick = " ✓" if _quarter(date.today()) == _quarter(past_earn) else ""
+        return f"{past_earn:%d %b}{tick} · CAR {car:+.1f}%"
+    except Exception:
+        return str(past_earn)
+
+
 def _earnings_fill_button(symbols, key: str) -> None:
     """Button that fetches the results CALENDAR for symbols missing from cache.
 
@@ -6069,6 +6109,7 @@ if current_page == "Watchlist":
             m = _rmx.row(df, ref_date=_wl_ref)
             _age = m["ema_cross_age"]
             _to_cr = float((df["close"] * df["volume"]).tail(10).mean()) / 1e7
+            _earn = _earn_cols(w["symbol"], df)
             rows.append({
                 "Symbol": w["symbol"],
                 "close": last,
@@ -6083,7 +6124,12 @@ if current_page == "Watchlist":
                 # returned, and a rank of 90 in a flat market is a different fact
                 # from a rank of 90 in a strong one.
                 "rs_momentum": _wl_rs_mom(df),
-                **_earn_cols(w["symbol"], df),
+                **_earn,
+                # B-195 — results-season cell: last results date, ✓ this quarter,
+                # and the d0..d+5 abnormal return vs NIFTY 50. Computed from bars
+                # this page already fetched (df) plus NIFTY 50 (nifty_wl, fetched
+                # once at line 6087). No new network call per row.
+                "earn_season": _earn_season_cell(_earn.get("past_earn"), df, nifty_wl),
                 # Direction travels WITH the age: "12" alone does not say
                 # whether the cross was up or down, and the sign of that is the
                 # whole reading.
@@ -8331,8 +8377,8 @@ def _pa_pdf_model(sym, df, bench, rating, breakdown, fund, deep,
         "growth": [
             ("Rev CAGR 3Y", _q(d.get("revenue_cagr_3y"), "%") or "-"),
             ("Profit CAGR 3Y", _q(d.get("profit_cagr_3y"), "%") or "-"),
-            ("Net margin", _q(d.get("net_margin"), "%") or "-"),
-            ("OPM", _q(d.get("opm"), "%") or "-"),
+            ("Net margin", _q(d.get("net_margin"), "%", dp=1) or "-"),
+            ("OPM", _q(d.get("opm"), "%", dp=1) or "-"),
             ("Free cash flow", _cr(d.get("fcf")) or "-"),
             ("Debtor days", _q(d.get("debtor_days"), "d", 0) or "-")]
         if d.get("available") else [],

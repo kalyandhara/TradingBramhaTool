@@ -6,6 +6,9 @@ dashboard_app re-imports every name, so callers are unchanged.
 """
 from __future__ import annotations
 
+import statistics as _stats
+from datetime import date
+
 import fundamentals_deep as fdeep
 import horizon_geometry as hgeo
 import nse_shareholding_fetch as nse
@@ -16,6 +19,7 @@ import report_style as rs
 import scanner_templates as sc
 import streamlit as st
 import fundamental_score as fscore
+import fundamental_panel as fpan
 import peer_comparison as pcmp
 
 
@@ -36,6 +40,25 @@ def _cr(v: float | None, currency: str | None = "INR") -> str | None:
 def _q(v: float | None, suffix: str = "", dp: int = 2) -> str | None:
     """Format a number, preserving None so stat_card can render DATA N/A."""
     return None if v is None else f"{v:,.{dp}f}{suffix}"
+
+
+def _median_pe_history(deep: dict | None, closes: pd.DataFrame | None,
+                       years: int = 3) -> float | None:
+    """Median year-end PE over the last `years` annual periods.
+
+    Each annual period's PE = that year-end's close ÷ that year's EPS — exactly
+    the quantity `fundamental_panel.pe_at_year_ends` computes. The median over
+    the last 3/5/10 periods is the desk's own-history valuation lens (B-196).
+    Returns None when fewer than `years` priceable years exist, so a short
+    history renders DATA N/A rather than a median over whatever is there.
+    """
+    if deep is None or closes is None:
+        return None
+    band = fpan.pe_at_year_ends(deep.get("annual") or [], closes)
+    if len(band) < years:
+        return None
+    pes = [b["pe"] for b in band[:years]]
+    return round(_stats.median(pes), 1)
 
 
 def render_fundamental_header(symbol: str, df: pd.DataFrame,
@@ -137,6 +160,14 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
         rs.stat_card("MKT CAP", _cr(mcap, cur)),
         rs.stat_card("52W RANGE",
                      None if (hi is None or lo is None) else f"{lo:,.0f}–{hi:,.0f}"),
+        # B-196 — own-history valuation: median year-end PE over the last 3/5/10
+        # annual periods, from `fundamental_panel.pe_at_year_ends` (price ÷ that
+        # year's EPS). Fewer than `years` priceable years → DATA N/A, not a
+        # median over a short history. Neutral tone: band-scoring is FR-2's job.
+        rs.stat_card("P/E med 3Y",
+                     _q(_median_pe_history(d, closes=df, years=3), "×")),
+        rs.stat_card("P/E med 5Y",
+                     _q(_median_pe_history(d, closes=df, years=5), "×")),
     ]
     st.markdown(rs.section("Valuation & Quality"), unsafe_allow_html=True)
     # Both rows on a 5-column grid: the second row holds 4 cards and simply
@@ -151,8 +182,8 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
                          sub=_q(d.get("revenue_cagr_5y"), "% (5Y)") or "5Y n/a"),
             rs.stat_card("PROFIT CAGR 3Y", _q(d.get("profit_cagr_3y"), "%"),
                          sub=_q(d.get("profit_cagr_5y"), "% (5Y)") or "5Y n/a"),
-            rs.stat_card("NET MARGIN", _q(d.get("net_margin"), "%"),
-                         sub=_q(d.get("opm"), "% OPM")),
+            rs.stat_card("NET MARGIN", _q(d.get("net_margin"), "%", dp=1),
+                         sub=_q(d.get("opm"), "% OPM", dp=1)),
             rs.stat_card("FREE CASH FLOW", _cr(d.get("fcf"), cur),
                          sub=(f"{d['fcf_negative_streak']}y negative streak"
                               if d.get("fcf_negative_streak") else None),
