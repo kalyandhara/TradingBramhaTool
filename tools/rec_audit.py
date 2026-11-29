@@ -45,6 +45,12 @@ EVENT_GAP_PCT = -7.0         # one session's close-to-close at or below this
 SETUP_FAIL_SESSIONS = 5      # broke stop / 20-day low within this many sessions
 CHASED_ABOVE_EMA_PCT = 10.0  # rec close this far above EMA 20 = extended entry
 ILLIQUID_TURNOVER_RS = 1e7   # 10-session average traded value below ₹1 Cr
+# Pick-day warnings (spec 2026-11-28): knowable on the pick day, ≤ 35 bars each.
+THIN_VOL_NEAR_HIGH = 0.97    # untested prior: close within 3% of its 20-session high …
+THIN_VOL_RATIO = 0.70        # untested prior: … on 5-session volume < 70% of the 20-session mean
+SECTOR_LAG_PTS = -3.0        # untested prior: sector 20-session return vs NIFTY 500, in pts
+ATR_EXPANSION = 1.5          # untested prior: ATR14 now vs ATR14 twenty sessions earlier
+PICK_SPIKE_PCT = 8.0         # untested prior: pick-day close vs the previous close
 #: A one-session move this large is read as an unadjusted corporate action
 #: (split/bonus), not a price move: NSE circuit bands cap most stocks at ±20%.
 #: HEG printed −62.6% on 2026-09-07 then traded on at the new level.
@@ -120,6 +126,53 @@ def _window_ret(bars: pd.DataFrame | None, start: pd.Timestamp,
     return _pct(bars.at[end, "close"], bars.at[start, "open"])
 
 
+def _ret20(series: pd.DataFrame | None, day: pd.Timestamp) -> float | None:
+    """% close-to-close over the 20 sessions ending `day`, on the series' own bars."""
+    if series is None or series.empty:
+        return None
+    c = series.loc[series.index <= day, "close"]
+    return _pct(c.iloc[-1], c.iloc[-21]) if len(c) >= 21 else None
+
+
+def _atr14(bars: pd.DataFrame) -> pd.Series:
+    """14-session simple mean of true range (prev close for the gaps)."""
+    pc = bars["close"].shift(1)
+    tr = pd.concat([bars["high"] - bars["low"], (bars["high"] - pc).abs(),
+                    (bars["low"] - pc).abs()], axis=1).max(axis=1)
+    return tr.rolling(14).mean()
+
+
+def pick_day_flags(before: pd.DataFrame, market: pd.DataFrame | None,
+                   sector: pd.DataFrame | None) -> dict[str, bool | None]:
+    """Four warnings knowable on the pick day, from bars up to and including it
+    (`before`'s last bar). True / False, or None when the history is too short or
+    the data cannot say. `market` / `sector` may run past the pick day; they are cut."""
+    out: dict[str, bool | None] = dict.fromkeys(
+        ("warn_thin_volume", "warn_sector_lagging", "warn_vol_expanding", "warn_pick_spike"))
+    if before is None or before.empty:
+        return out
+    day, c = before.index[-1], before["close"]
+    if len(before) >= 20 and "volume" in before:
+        v20 = float(before["volume"].tail(20).mean())
+        if v20 > 0:
+            near_high = c.iloc[-1] >= THIN_VOL_NEAR_HIGH * c.tail(20).max()
+            thin = before["volume"].tail(5).mean() < THIN_VOL_RATIO * v20
+            out["warn_thin_volume"] = bool(near_high and thin)
+    s, m = _ret20(sector, day), _ret20(market, day)
+    if s is not None and m is not None:
+        out["warn_sector_lagging"] = bool(s - m <= SECTOR_LAG_PTS)
+    if len(before) >= 35:
+        atr = _atr14(before)
+        now, then = atr.iloc[-1], atr.iloc[-21]
+        if pd.notna(now) and pd.notna(then) and then > 0:
+            out["warn_vol_expanding"] = bool(now >= ATR_EXPANSION * then)
+    if len(before) >= 2:
+        jump = _pct(c.iloc[-1], c.iloc[-2])
+        if jump is not None and abs(jump) < SPLIT_SUSPECT_PCT:   # a split/bonus is not a spike
+            out["warn_pick_spike"] = bool(jump >= PICK_SPIKE_PCT)
+    return out
+
+
 def plan_outcome(after: pd.DataFrame, stop, target) -> tuple[str | None, int | None]:
     """First of stop/target touched, walking daily bars from the entry session.
 
@@ -157,6 +210,10 @@ def episode_outcome(ep: pd.Series | dict, bars: pd.DataFrame | None,
     out: dict = {"episode_id": ep["episode_id"]}
     if bars is not None and as_of is not None:
         bars = bars[bars.index <= pd.Timestamp(as_of)]
+    # Pick-day warnings first: they read nothing after the pick day, so no
+    # later outcome (pending, split cut) may decide whether they are recorded.
+    if bars is not None and not bars.empty:
+        out.update(pick_day_flags(bars[bars.index <= rec], market, sector))
     after = bars[bars.index > rec] if bars is not None and not bars.empty else None
     if after is None or after.empty:
         # No session has opened since the pick (it was made on the audit date):
@@ -228,6 +285,51 @@ def episode_outcome(ep: pd.Series | dict, bars: pd.DataFrame | None,
     out["broke_low20_by"] = (
         bool((after["close"].head(SETUP_FAIL_SESSIONS) < out["low20_at_rec"]).any())
         if "low20_at_rec" in out else None)
+
+    # Counterfactual entry studies (delayed entry T1-T5 and pullback PB at headline horizon)
+    stop = ep.get("stop")
+    if pd.isna(stop):
+        stop = None
+
+    def _measure_counterfactual(entry_idx):
+        if len(after) < entry_idx + HEADLINE_H:
+            return None, None, None
+        d_day = after.index[entry_idx]
+        d_px = float(after["open"].iloc[entry_idx])
+        sub_after = after.iloc[entry_idx:]
+        if len(sub_after) < HEADLINE_H:
+            return None, None, None
+        exit_day = sub_after.index[HEADLINE_H - 1]
+        ret = _pct(sub_after["close"].iloc[HEADLINE_H - 1], d_px)
+        m = _window_ret(market, d_day, exit_day)
+        exc = None if m is None or ret is None else ret - m
+        stopped = False
+        if stop is not None:
+            stopped = bool((sub_after.head(HEADLINE_H)["low"] <= stop).any())
+        return ret, exc, stopped
+
+    for delay in (1, 2, 3, 5):
+        r, x, s = _measure_counterfactual(delay)
+        if r is not None:
+            out[f"ret_{HEADLINE_H}_t{delay}"] = r
+            out[f"excess_{HEADLINE_H}_t{delay}"] = x
+            out[f"stopped_t{delay}"] = s
+
+    if len(before) >= 20:
+        ema20_series = before["close"].ewm(span=20, adjust=False).mean()
+        last_ema20 = ema20_series.iloc[-1]
+        pb_idx = None
+        for i in range(min(5, len(after))):
+            if after["low"].iloc[i] <= last_ema20:
+                pb_idx = i
+                break
+        if pb_idx is not None:
+            r, x, s = _measure_counterfactual(pb_idx)
+            if r is not None:
+                out[f"ret_{HEADLINE_H}_pb"] = r
+                out[f"excess_{HEADLINE_H}_pb"] = x
+                out[f"stopped_pb"] = s
+
     return out
 
 

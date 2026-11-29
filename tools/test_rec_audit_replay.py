@@ -447,6 +447,48 @@ def test_lesson_table_compares_losers_with_winners():
     assert rp.lesson_table(eps.iloc[0:0]).empty
 
 
+# ── Pick-day warnings (spec 2026-11-28-pick-day-warnings) ───────────────────
+_WARN_IDS = {"THIN_VOLUME", "SECTOR_LAGGING", "VOL_EXPANDING", "PICK_SPIKE"}
+
+
+def test_warn_flags_become_lessons():
+    ls = rp.lessons(_lep(warn_thin_volume=True, warn_pick_spike=True))
+    bad = {x["id"]: x for x in ls if not x["ok"]}
+    assert {"THIN_VOLUME", "PICK_SPIKE"} <= set(bad)
+    assert bad["THIN_VOLUME"]["text"] == rp.LESSON_NAMES["THIN_VOLUME"] == "Rising on thin volume"
+    assert bad["PICK_SPIKE"]["text"] == "Pick-day spike"
+    assert not _ids(ls, True) & _WARN_IDS                       # no ✓ counterpart
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize("v", [False, 0, None, float("nan"), pd.NA, "1", _ABSENT])
+def test_warn_flags_only_fire_on_true(v):
+    kw = {} if v is _ABSENT else {c: v for c in rp.WARN_LESSONS}
+    assert not _ids(rp.lessons(_lep(**kw))) & _WARN_IDS
+
+
+def test_warn_flag_stored_as_one_fires():
+    assert "VOL_EXPANDING" in _ids(rp.lessons(_lep(warn_vol_expanding=1)), False)
+
+
+def test_lesson_table_tags_when():
+    eps = pd.DataFrame([
+        _lep(symbol="L1", failure=True, sec_21=-5.0, excess_21=-9.0, ret_21=-9.0,
+             warn_sector_lagging=True),
+        _lep(symbol="W1", sec_21=-4.0, warn_sector_lagging=False),
+    ])
+    t = rp.lesson_table(eps)
+    when = dict(zip(t["id"], t["when"]))
+    assert when["SECTOR_LAGGING"] == "pick day"
+    assert when["SECTOR_ROLLED_OVER"] == "after entry"
+    order = list(t["when"])
+    assert order == sorted(order, key=lambda w: w != "pick day")   # pick day first
+    assert rp.PICK_DAY == {"THIN_VOLUME", "SECTOR_LAGGING", "VOL_EXPANDING", "PICK_SPIKE",
+                           "CHASED", "WARNING_IGNORED", "ILLIQUID", "NO_STOP"}
+
+
 def test_lessons_jsonl_is_machine_readable():
     import json
     eps = pd.DataFrame([_lep(symbol="A", episode_id="e1", rec_date="2026-10-16")])
