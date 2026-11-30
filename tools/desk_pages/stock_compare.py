@@ -10,7 +10,6 @@ symbol, cached) and rendering via `report_style.py` primitives.
 """
 from __future__ import annotations
 
-from datetime import date
 from html import escape as _escape
 
 import pandas as pd
@@ -19,11 +18,8 @@ import streamlit as st
 import stock_compare_data as scd
 import stock_compare_metrics as scm
 
-# desk_pages is a package sibling of stock_panels
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-import stock_panels as sp  # render_fundamental_header
+# Symbol directory for auto-resolve on the Stock A / Stock B boxes
+import symbol_directory as symdir
 
 QUICK_COMPARE = [
     ("RELIANCE vs TCS", "RELIANCE.NS", "TCS.NS"),
@@ -103,6 +99,15 @@ def _fund_chips(fund: dict) -> str:
 
 
 def render() -> None:
+    try:
+        _render_body()
+    except Exception as _e:
+        st.error(f"Stock Comparison page failed to render: {_e}")
+        import traceback
+        st.code(traceback.format_exc())
+
+
+def _render_body() -> None:
     st.subheader("Stock Comparison — side by side")
     st.caption(
         "Two NSE stocks, same metrics side by side. Recorded values are from the "
@@ -139,25 +144,92 @@ def render() -> None:
         unsafe_allow_html=True,
     )
 
+    # ── Before widgets: apply pending actions (swap / pill / match) ──
+    # Streamlit forbids modifying a session_state key after its widget key has
+    # been instantiated in the same run, so all mutations to sc_a/sc_b must
+    # happen here, before the text_inputs are created. Button handlers below
+    # only set pending flags and rerun.
+    if st.session_state.pop("sc_pending_swap", False):
+        _a, _b = st.session_state.get("sc_a", ""), st.session_state.get("sc_b", "")
+        st.session_state["sc_a"], st.session_state["sc_b"] = _b, _a
+
+    _pending_pill = st.session_state.pop("sc_pending_pill", None)
+    if _pending_pill:
+        st.session_state["sc_a"], st.session_state["sc_b"] = _pending_pill
+
+    _pending_match = st.session_state.pop("sc_pending_match", None)
+    if _pending_match:
+        _slot, _sym = _pending_match
+        st.session_state[_slot] = _sym
+
     # ── selector row ──────────────────────────────────────────────
     c1, c2, c3 = st.columns([2, 2, 1])
-    a = c1.text_input("Stock A", key="sc_a", placeholder="e.g. RELIANCE.NS")
-    b = c2.text_input("Stock B", key="sc_b", placeholder="e.g. TCS.NS")
+
+    def _resolve(raw: str) -> tuple[str, list[dict]]:
+        """Auto-resolve a typed prefix to an exact NSE ticker (Home-search style).
+
+        Returns (resolved_symbol, matches). resolved_symbol is the exact ticker
+        when there's an unambiguous hit, otherwise the raw input. matches holds
+        the candidate list when ambiguous (len > 1), empty otherwise.
+        Never modifies session_state — callers apply results after widgets exist.
+        """
+        sym = raw.strip().upper().replace(".NS", "")
+        if not sym:
+            return raw, []
+        try:
+            matches = symdir.search(sym, limit=8)
+        except Exception:
+            return raw, []
+        exact = next((m for m in matches if m.get("symbol", "").upper() == f"{sym}.NS"), None)
+        if exact:
+            return exact["symbol"], []
+        if len(matches) == 1:
+            return matches[0]["symbol"], []
+        return raw, matches  # ambiguous: let the user pick
+
+    a_raw = c1.text_input("Stock A", key="sc_a", placeholder="e.g. RELIANCE.NS")
+    b_raw = c2.text_input("Stock B", key="sc_b", placeholder="e.g. TCS.NS")
+
+    # Auto-resolve both slots. Results live in local vars; we never touch
+    # st.session_state.sc_a/sc_b after the widgets above were created.
+    a_resolved, a_matches = _resolve(a_raw)
+    b_resolved, b_matches = _resolve(b_raw)
+
+    if a_resolved != a_raw:
+        st.caption(f"Resolved {a_raw} → {a_resolved}")
+    if b_resolved != b_raw:
+        st.caption(f"Resolved {b_raw} → {b_resolved}")
+
+    # Ambiguous auto-resolve matches — offer picks like Home's search
+    _sc_slot, _sc_matches = st.session_state.get("sc_matches", (None, []))
+    if _sc_matches:
+        st.caption(f"No exact NSE ticker for **{_sc_slot.split('_')[-1].upper()}** — "
+                   f"{len(_sc_matches)} match{'es' if len(_sc_matches) != 1 else ''}:")
+        _mc = st.columns(min(len(_sc_matches), 4))
+        for _mi, _m in enumerate(_sc_matches):
+            with _mc[_mi % 4]:
+                if st.button(_m.get("display", _m.get("symbol")), key=f"sc_match_{_mi}",
+                             width="stretch", help=_m.get("name") or _m.get("symbol")):
+                    st.session_state["sc_pending_match"] = (_sc_slot, _m["symbol"])
+                    st.session_state.pop("sc_matches", None)
+                    st.rerun()
+        if st.button("✕ Dismiss", key="sc_match_clear"):
+            st.session_state.pop("sc_matches", None)
+            st.rerun()
+
     if c3.button("Swap A ↔ B", key="sc_swap", use_container_width=True):
-        _st = _apply_action(st.session_state, "swap")
-        st.session_state["sc_a"], st.session_state["sc_b"] = _st["sc_a"], _st["sc_b"]
+        st.session_state["sc_pending_swap"] = True
         st.rerun()
 
     st.markdown("**Quick compare**")
     pill_cols = st.columns(len(QUICK_COMPARE))
     for i, (label, sa, sb) in enumerate(QUICK_COMPARE):
         if pill_cols[i].button(label, key=f"sc_pill_{i}", use_container_width=True):
-            _st = _apply_action(st.session_state, "pill", (sa, sb))
-            st.session_state["sc_a"], st.session_state["sc_b"] = _st["sc_a"], _st["sc_b"]
+            st.session_state["sc_pending_pill"] = (sa, sb)
             st.rerun()
 
-    a_sym = (st.session_state.get("sc_a") or "").strip().upper()
-    b_sym = (st.session_state.get("sc_b") or "").strip().upper()
+    a_sym = (a_resolved or "").strip().upper()
+    b_sym = (b_resolved or "").strip().upper()
 
     if not a_sym and not b_sym:
         st.info("Enter two symbols to compare.")
