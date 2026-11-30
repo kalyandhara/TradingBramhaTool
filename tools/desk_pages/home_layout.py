@@ -390,32 +390,40 @@ def render_rail(db, search_options: str = "") -> None:
 
     labels = {k: lab for lab, k in wr.sector_options(smap, wl, lists)}
     keys = list(labels)
-    pick_col, menu_col = st.columns([5, 1], gap="small", vertical_alignment="center")
-    with pick_col:
-        source = st.selectbox(
-            "Watch", keys, format_func=labels.get, label_visibility="collapsed",
-            index=wr.pick_index(keys, st.session_state.get("home_rail_src_key")),
-            # Labels carry counts, so a keyed widget whose labels changed is a
-            # new widget: `index` from the stored key keeps the choice.
-            key=f"home_rail_src|{hash(tuple(labels.values()))}") or wr.WATCHLIST_KEY
-    st.session_state["home_rail_src_key"] = source
-    with menu_col:
-        _list_manager(db, source, lists)
+    with st.container(border=True):
+        pick_col, menu_col = st.columns([5, 1], gap="small", vertical_alignment="center")
+        with pick_col:
+            st.markdown(
+                f'<div style="font-size:11px;font-weight:700;letter-spacing:.08em;'
+                f'text-transform:uppercase;color:{rs.TOKENS["text_muted"]};margin-bottom:6px;">'
+                f'Watchlist</div>',
+                unsafe_allow_html=True)
+            source = st.selectbox(
+                "Watch", keys, format_func=labels.get, label_visibility="collapsed",
+                index=wr.pick_index(keys, st.session_state.get("home_rail_src_key")),
+                # Labels carry counts, so a keyed widget whose labels changed is a
+                # new widget: `index` from the stored key keeps the choice.
+                key=f"home_rail_src|{hash(tuple(labels.values()))}") or wr.WATCHLIST_KEY
+        st.session_state["home_rail_src_key"] = source
+        with menu_col:
+            _list_manager(db, source, lists)
 
-    lid = wr.list_id_of(source)
-    members = db.get_watchlist_items(lid) if lid is not None else None
-    in_list = wr.is_list_source(source)
-    list_label = ("your watchlist" if source == wr.WATCHLIST_KEY
-                  else next((n for i, n, _ in lists if i == lid), "this list"))
-    if in_list:
-        _add_stock_box(db, source, search_options, list_label)
-    if not smap:
-        st.caption("Sector map unavailable")
-    query = st.text_input("Filter", key="home_rail_q", placeholder="Filter TCS",
-                          label_visibility="collapsed")
-    closes, trade_date = wr.read_closes()
-    st.caption(f"Closes as of {trade_date} · 1M line from ↻" if closes
-               else "No prices yet — press ↻")
+        lid = wr.list_id_of(source)
+        members = db.get_watchlist_items(lid) if lid is not None else None
+        in_list = wr.is_list_source(source)
+        list_label = ("your watchlist" if source == wr.WATCHLIST_KEY
+                      else next((n for i, n, _ in lists if i == lid), "this list"))
+        if in_list:
+            _add_stock_box(db, source, search_options, list_label)
+        if not smap:
+            st.caption("Sector map unavailable")
+        st.markdown('<div style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#7a6858;margin-top:2px;">Filter</div>',
+                    unsafe_allow_html=True)
+        query = st.text_input("Filter", key="home_rail_q", placeholder="Filter TCS",
+                              label_visibility="collapsed")
+        closes, trade_date = wr.read_closes()
+        st.caption(f"Closes as of {trade_date} · 1M line from ↻" if closes
+                   else "No prices yet — press ↻")
 
     picked: list[str] = []
     shown_syms: list[str] = []
