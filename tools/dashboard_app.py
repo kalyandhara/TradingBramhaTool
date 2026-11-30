@@ -5681,6 +5681,7 @@ if current_page == "Home":
         # minutes-long wait on the landing page.
         st.markdown('<div id="tb-home-movers"></div>', unsafe_allow_html=True)
         st.markdown("#### 📈 What moved today")
+        dpages.home_preopen_gaps()
         if st.session_state.pop("home_trending_scroll", False):
             # st.markdown strips <script>, so — as with the ⌘K binding — a 1px
             # same-origin iframe reaches into the parent. Retries because the

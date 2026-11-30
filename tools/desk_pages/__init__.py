@@ -157,6 +157,15 @@ def home_scanner_thumb(hits: list, scanner_name: str) -> None:
         logging.getLogger(__name__).exception("scanner thumb failed")
 
 
+def home_preopen_gaps() -> None:
+    """Home → What moved today: the Pre-Open Gaps card (reads preopen.db only)."""
+    try:
+        importlib.import_module(f"{__name__}.pre_open_gaps").render()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("pre-open gaps card failed")
+
+
 def home_oi_thumb(recs: list, trade_date) -> None:
     """Right-rail thumbnail: OI Momentum breadth + top names."""
     try:
