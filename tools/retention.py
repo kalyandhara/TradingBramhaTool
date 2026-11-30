@@ -117,6 +117,8 @@ RULES: tuple[Rule, ...] = (
         "scanner_saved", "settings", "alerts")) + (
         "db:reversal_calendar.db:*", "db:llm_reads.db:*"),
         note="rec_audit_job rebuilds from ALL of the first four every night"),
+    Rule("b-preopen", "b", "keep", ("db:preopen.db:*",),
+         note="NSE serves only the latest auction; a missed day is unrecoverable"),
     # ── (c) runtime history ──────────────────────────────────────────────────
     Rule("c-scanner-snapshots", "c", "gzip_then_delete",
          ("cache:scanner_daily_*.json",), gzip_days=14, days=365,

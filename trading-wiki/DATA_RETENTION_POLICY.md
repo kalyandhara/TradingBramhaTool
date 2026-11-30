@@ -101,6 +101,7 @@ to 2023) and `rec_audit.db` → `price_bars`.
 - `positions`, `watchlist*`, `symbol_notes`, `scanner_saved`, `settings`.
 - `reversal_calendar.db`.
 - `llm_reads.db` (the record of which model version read what).
+- all of `preopen.db` (pre-open gap ledger: auction snapshots, reasons, outcomes, bhav turnover). NSE serves only the latest auction, so a missed day cannot be re-fetched (rule `b-preopen`, added 2026-11-30).
 
 Total ≈ 600 MB of cache plus ~140 MB of DBs. The cache part is static: almost
 nothing in it changed in the last 70 days.
