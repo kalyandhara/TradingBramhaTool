@@ -419,8 +419,23 @@ def render_rail(db, search_options: str = "") -> None:
             st.caption("Sector map unavailable")
         st.markdown('<div style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#7a6858;margin-top:2px;">Filter</div>',
                     unsafe_allow_html=True)
-        query = st.text_input("Filter", key="home_rail_q", placeholder="Filter TCS",
-                              label_visibility="collapsed")
+        comp = _search_component()
+        if comp is not None and search_options:
+            # Live typeahead: filters in-browser per keystroke, one rerun per pick.
+            # Same component as the ribbon's top-right search box.
+            picked_q = comp(options=search_options, placeholder="Filter TCS", theme="light",
+                            key="home_rail_filter_search", default=None)
+            if isinstance(picked_q, dict) and picked_q.get("symbol"):
+                n = picked_q.get("n")
+                if n != st.session_state.get("_home_rail_filter_n"):
+                    st.session_state["_home_rail_filter_n"] = n
+                    st.session_state["home_rail_q"] = str(picked_q["symbol"]).upper()
+                    st.rerun()
+            query = st.session_state.get("home_rail_q", "")
+        else:
+            # Component unavailable or no directory: plain editable box.
+            query = st.text_input("Filter", key="home_rail_q", placeholder="Filter TCS",
+                                  label_visibility="collapsed")
         closes, trade_date = wr.read_closes()
         st.caption(f"Closes as of {trade_date} · 1M line from ↻" if closes
                    else "No prices yet — press ↻")
