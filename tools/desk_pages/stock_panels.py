@@ -497,6 +497,26 @@ def render_red_flags(res: dict) -> None:
                 f'style="color:{_link_col};text-decoration:none;">{t}</a>' for t, u in _lk)
             links_html = (f'<div class="tb-micro" style="margin-top:3px;">'
                           f'Verify manually: {anchors}</div>')
+
+        # B-191 — flag lifecycle chips: "new this quarter", "cleared in Q1",
+        # "worsening / improving / stable", duration in quarters.
+        _life = f.get("first_seen")
+        _dur = f.get("duration_q")
+        _mom = f.get("momentum")
+        _resolved = f.get("resolved")
+        life_chips = ""
+        if _resolved:
+            life_chips += (f'<span class="tb-chip" style="background:#e7f3e7;'
+                           f'color:#2e7d32;border:1px solid #2e7d3233;">CLEARED · '
+                           f'{_dur}q</span> ')
+        elif _mom and _mom != "stable":
+            life_chips += (f'<span class="tb-chip" style="background:#fff4e6;'
+                           f'color:#b26a00;border:1px solid #b26a0033;">'
+                           f'{"WORSENING" if _mom == "worsening" else "IMPROVING"}</span> ')
+        elif _life:
+            life_chips += (f'<span class="tb-chip" style="background:#e8eaf6;'
+                           f'color:#3f51b5;border:1px solid #3f51b533;">'
+                           f'flagged {_dur or 0}q ago</span> ')
         rows.append(
             f'<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;'
             f'border-top:1px solid {rs.TOKENS["border"]};">'
@@ -507,7 +527,7 @@ def render_red_flags(res: dict) -> None:
             f'<b style="font-size:12.5px;color:{rs.TOKENS["text"]};">{f["label"]}</b>'
             f'<span class="tb-micro" style="margin-left:7px;">{sev} · {f["source"]}</span>'
             f'<div style="font-size:12px;color:{rs.TOKENS["text_body"]};line-height:1.45;">'
-            f'{f["detail"]}</div>{links_html}</div></div>'
+            f'{f["detail"]}</div>{life_chips}{links_html}</div></div>'
         )
     st.markdown("".join(rows), unsafe_allow_html=True)
 

@@ -194,6 +194,32 @@ def init_db() -> None:
             );
             """
         )
+        # Red-flag evaluation history (B-191). One row per (symbol, flag key,
+        # evaluation date) so the Stock Analyzer can say "new this quarter" or
+        # "cleared in Q1" — first_seen, duration_quarters, momentum, resolved.
+        # Keyed by run_date so each quarter's evaluation is a snapshot, not an
+        # overwrite of what was true last quarter.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS red_flag_eval (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_date TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                flag_key TEXT NOT NULL,
+                label TEXT NOT NULL,
+                state TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                source TEXT NOT NULL,
+                detail TEXT,
+                first_seen TEXT,
+                duration_q INTEGER,
+                momentum TEXT,
+                resolved INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                UNIQUE(run_date, symbol, flag_key)
+            );
+            """
+        )
         # Pick re-score (2026-11-26): the Overall Rating of every name in the
         # shortlist job's universe, one row per NSE session, so an open pick can
         # be ranked against the whole universe each night. Keyed by the session
@@ -852,6 +878,77 @@ def set_setting(key: str, value: str) -> None:
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value)
         )
         conn.commit()
+    finally:
+        conn.close()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Red-flag evaluation history (B-191)
+# ──────────────────────────────────────────────────────────────────────────────
+
+def save_red_flag_eval(rows: list[dict], run_date: str | None = None) -> int:
+    """MERGE one quarter's red-flag evaluations into `red_flag_eval`.
+
+    Each row: {symbol, flag_key, label, state, severity, source, detail,
+    first_seen, duration_q, momentum, resolved}. One row per
+    (run_date, symbol, flag_key) — UPSERT so re-running the same quarter is
+    idempotent and never overwrites an earlier quarter's snapshot.
+    Returns rows written.
+    """
+    run_date = run_date or date.today().isoformat()
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_connection()
+    try:
+        params = [
+            (
+                run_date,
+                r["symbol"].upper(),
+                r["flag_key"],
+                r["label"],
+                r["state"],
+                r["severity"],
+                r.get("source", ""),
+                r.get("detail", ""),
+                r.get("first_seen"),
+                r.get("duration_q"),
+                r.get("momentum"),
+                1 if r.get("resolved") else 0,
+                now,
+            )
+            for r in rows
+        ]
+        conn.executemany(
+            "INSERT OR REPLACE INTO red_flag_eval "
+            "(run_date, symbol, flag_key, label, state, severity, source, detail,"
+            " first_seen, duration_q, momentum, resolved, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", params)
+        conn.commit()
+        return len(rows)
+    finally:
+        conn.close()
+
+
+def get_red_flag_history(symbol: str) -> list[dict]:
+    """Full evaluation history for one symbol, newest run_date first."""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "SELECT * FROM red_flag_eval WHERE symbol = ? "
+            "ORDER BY run_date DESC, flag_key", (symbol.upper(),))
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def get_red_flag_latest(symbol: str, flag_key: str) -> dict | None:
+    """The most recent evaluation row for one (symbol, flag_key)."""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "SELECT * FROM red_flag_eval WHERE symbol = ? AND flag_key = ? "
+            "ORDER BY run_date DESC LIMIT 1", (symbol.upper(), flag_key))
+        row = cur.fetchone()
+        return dict(row) if row else None
     finally:
         conn.close()
 

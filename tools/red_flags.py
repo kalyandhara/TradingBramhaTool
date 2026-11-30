@@ -28,7 +28,10 @@ Sources, and what each one costs
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
+
+import portfolio_db as db
 
 FLAG = "FLAG"
 CLEAN = "CLEAN"
@@ -83,6 +86,99 @@ def _mk(key: str, label: str, state: str, severity: str,
         detail: str, source: str) -> dict[str, Any]:
     return {"key": key, "label": label, "state": state,
             "severity": severity, "detail": detail, "source": source}
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# B-191 — flag lifecycle persistence
+# ──────────────────────────────────────────────────────────────────────────────
+
+#: Quarters count as momentum rather than exact months: a flag that was FLAG
+#: two quarters ago and CLEAN now is "resolved"; FLAG→WATCH→FLAG over three
+#: evaluations is "worsening"; FLAG→FLAG→FLAG is "stable".
+_MOMENTUM_WINDOW = 3
+
+_CLEAN_STATES = {CLEAN}
+_NONCLEAN_STATES = {FLAG, NOT_CHECKED}
+
+
+def _quarter_of(when: str | date | None) -> str | None:
+    """Calendar quarter label 'YYYY-QN' for an evaluation date."""
+    if when is None:
+        return None
+    d = when if isinstance(when, date) else date.fromisoformat(str(when)[:10])
+    return f"{d.year}-Q{(d.month - 1) // 3 + 1}"
+
+
+def _lifecycle(key: str, state: str, history: list[dict],
+               run_date: str) -> dict[str, str | int | None]:
+    """Compute B-191 lifecycle fields for one flag evaluation.
+
+    `history` is past evaluations for this (symbol, flag_key), newest first,
+    excluding the current evaluation. Returns {first_seen, duration_q, momentum,
+    resolved}.
+    """
+    now_q = _quarter_of(run_date)
+    nonclean = [h for h in history if h["state"] in _NONCLEAN_STATES]
+    first_seen = nonclean[-1]["run_date"] if nonclean else None
+
+    duration_q = None
+    if first_seen is not None and now_q is not None:
+        y1, q1 = int(first_seen[:4]), int(first_seen[-1])
+        y2, q2 = int(now_q[:4]), int(now_q[-1])
+        duration_q = (y2 - y1) * 4 + (q2 - q1)
+
+    # Momentum from the last _MOMENTUM_WINDOW non-clean→any transitions.
+    states = [h["state"] for h in history[:_MOMENTUM_WINDOW]]
+    momentum = "stable"
+    if len(states) >= 2:
+        if states[0] == CLEAN and states[-1] in _NONCLEAN_STATES:
+            momentum = "worsening"
+        elif states[0] in _NONCLEAN_STATES and states[-1] == CLEAN:
+            momentum = "improving"
+        elif state == FLAG and states[-1] == CLEAN:
+            momentum = "improving"
+        elif state == CLEAN and states[-1] == FLAG:
+            momentum = "worsening"
+
+    resolved = 1 if (state == CLEAN and any(h["state"] == FLAG
+                                             for h in history)) else 0
+
+    return {"first_seen": first_seen, "duration_q": duration_q,
+            "momentum": momentum, "resolved": resolved}
+
+
+def _flag_with_lifecycle(key: str, label: str, state: str, severity: str,
+                         detail: str, source: str, history: list[dict],
+                         run_date: str) -> dict[str, Any]:
+    """Build a flag dict with B-191 lifecycle fields attached."""
+    f = _mk(key, label, state, severity, detail, source)
+    f.update(_lifecycle(key, state, history, run_date))
+    return f
+
+
+def _persist(symbol: str, flags: list[dict], run_date: str) -> None:
+    """Persist one quarter's flag evaluations to red_flag_eval."""
+    rows = []
+    for f in flags:
+        rows.append({
+            "symbol": symbol,
+            "flag_key": f["key"],
+            "label": f["label"],
+            "state": f["state"],
+            "severity": f["severity"],
+            "source": f["source"],
+            "detail": f.get("detail", ""),
+            "first_seen": f.get("first_seen"),
+            "duration_q": f.get("duration_q"),
+            "momentum": f.get("momentum"),
+            "resolved": f.get("resolved", 0),
+        })
+    try:
+        db.save_red_flag_eval(rows, run_date)
+    except Exception:
+        # Persistence is additive — never let a DB failure break the read path.
+        import logging
+        logging.getLogger(__name__).exception("red_flag_eval persist failed")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -357,18 +453,30 @@ def evaluate(symbol: str, fundamentals: dict | None, deep: dict | None,
              sessionid: str | None = None,
              promoter_series: list | None = None,
              promoter_pledge: tuple | None = None,
-             auditor_scan: tuple | None = None) -> dict[str, Any]:
+             auditor_scan: tuple | None = None,
+             run_date: str | None = None) -> dict[str, Any]:
     """Run every red-flag check and return them with a three-state summary.
 
     `promoter_series` (optional) is the free NSE promoter-holding history
     [(period, pct), ...] oldest→newest. When it has >=2 quarters the promoter
     stake is checked from it with NO screener.in cookie; otherwise the check
     falls back to screener holdings, then to NOT_CHECKED.
+
+    `run_date` (optional) is the evaluation date for B-191 lifecycle tracking,
+    ISO format. Defaults to today's date — the Stock Analyzer page renders the
+    current quarter, and a stored run re-uses its own run_date.
     """
+    run_date = run_date or date.today().isoformat()
     deep = deep or {}
     holdings = _screener_holdings(symbol, sessionid)
 
-    flags = [
+    # Load prior evaluation history once — all flags for this symbol share it.
+    history = db.get_red_flag_history(symbol)
+    per_key_history: dict[str, list[dict]] = {}
+    for h in history:
+        per_key_history.setdefault(h["flag_key"], []).append(h)
+
+    base_flags = [
         _check_fcf(deep),
         _check_dilution(deep),
         _check_days_trend(deep, "debtor_days_trend", "Rising debtor days",
@@ -385,14 +493,21 @@ def evaluate(symbol: str, fundamentals: dict | None, deep: dict | None,
         _check_promoter_holding_nse(promoter_series) or _check_promoter_holding(holdings),
         _check_promoter_pledge_nse(promoter_pledge) or _check_promoter_pledge(holdings),
     ]
+    flags = [_flag_with_lifecycle(f["key"], f["label"], f["state"], f["severity"],
+                                  f["detail"], f["source"],
+                                  per_key_history.get(f["key"], []), run_date)
+             for f in base_flags]
     for k, lbl, why in _UNSOURCED:
         if k == "auditor_qualification" and auditor_scan:
             a_state, a_detail, a_asof = auditor_scan
-            flags.append(_mk(k, lbl, a_state, CRITICAL,
-                             a_detail + (f" (as of {a_asof})" if a_asof else ""),
-                             "NSE announcements"))
+            flags.append(_flag_with_lifecycle(k, lbl, a_state, CRITICAL,
+                                              a_detail + (f" (as of {a_asof})" if a_asof else ""),
+                                              "NSE announcements",
+                                              per_key_history.get(k, []), run_date))
         else:
-            flags.append(_mk(k, lbl, NOT_CHECKED, CRITICAL, why, "no source"))
+            flags.append(_flag_with_lifecycle(k, lbl, NOT_CHECKED, CRITICAL, why,
+                                              "no source",
+                                              per_key_history.get(k, []), run_date))
 
     counts = {
         "flagged":     sum(1 for f in flags if f["state"] == FLAG),
@@ -401,8 +516,10 @@ def evaluate(symbol: str, fundamentals: dict | None, deep: dict | None,
         "critical_flagged": sum(1 for f in flags
                                 if f["state"] == FLAG and f["severity"] == CRITICAL),
     }
-    return {"symbol": symbol.upper(), "flags": flags, "counts": counts,
-            "no_critical_flags": no_critical_flags(flags)}
+    result = {"symbol": symbol.upper(), "flags": flags, "counts": counts,
+              "no_critical_flags": no_critical_flags(flags)}
+    _persist(symbol, flags, run_date)
+    return result
 
 
 def no_critical_flags(flags: list[dict]) -> bool:
