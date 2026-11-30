@@ -9727,8 +9727,10 @@ SCANNERS: dict[str, dict] = {
             "old resistance acting as new support. Works across any pattern that "
             "formed the base (VCP, wedge, flag, cup, flat base). Carries a "
             "structured entry/stop/target (stop below the level, target at "
-            "pattern height or 2R). UNMEASURED — not yet through the backtest "
-            "harness; treat as an attention list, not a trigger."
+            "pattern height or 2R). MEASURED by B-116 (2026-11-30): NO EDGE "
+            "[UNSTABLE] — OOS edge −0.22% @5d / −0.95% @20d / −1.62% @60d "
+            "(n=1068, stable at [10,20,60]); plan target 6.9% / stop 43.6% / "
+            "avg −0.13R (n=1068). Treat as an attention list, not a trigger."
         ),
         "category": "Entry",
     },
@@ -10466,8 +10468,12 @@ SCANNERS: dict[str, dict] = {
             "(1) small candles staying above the 20 EMA, (2) volume drying up on "
             "red candles specifically, (3) range compression / squeeze, (4) higher "
             "lows forming at the EMA, (5) breakout volume expansion. Fires at "
-            "score ≥ 40 with a swing-low stop / 2R target. UNMEASURED — no backtest "
-            "yet; treat as an attention list, not a trigger."
+            "score ≥ 40 with a swing-low stop / 2R target. MEASURED by B-116 "
+            "(2026-11-30): NO EDGE [UNSTABLE] — OOS edge −0.16% @5d / −0.47% "
+            "@20d / −0.94% @60d (n=5627, stable at [5,60]). B-202 drill-down: "
+            "median 21d excess −6.32%, p 1.4e-15, every score band and sub-score "
+            "significantly negative — down-weight or retire. Treat as an attention "
+            "list, not a trigger."
         ),
         "category": "Entry",
         "enrich": _enrich_ema_base,

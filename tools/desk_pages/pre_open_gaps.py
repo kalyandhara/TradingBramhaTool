@@ -93,6 +93,21 @@ def header_state(trade_date: str, updated_at: datetime | None, now_ist: datetime
     return "SESSION_OF", f"Session of {d:%d-%b}"
 
 
+def run_error_note(run: dict | None) -> str | None:
+    """The day's run error, shown on the card — only when that day had an error.
+
+    Called by `render()` with `ps.last_run_for(day)`; the `runs` row carries
+    {trade_date, run_at, n_rows, n_card, error}. A None error means the day ran
+    cleanly, so the note is None (fix 3c).
+    """
+    if not run:
+        return None
+    err = run.get("error")
+    if not err:
+        return None
+    return f"Pre-open capture for {run.get('trade_date', '?')}: {err}"
+
+
 def _badge(tier, bucket) -> str:
     tmpl = BADGE.get(tier if isinstance(tier, str) else "NONE", BADGE["NONE"])
     b = bucket if isinstance(bucket, str) and bucket else ""
@@ -202,6 +217,9 @@ def render() -> None:
         if day is None:
             return
         now_ist = datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
+        note = run_error_note(ps.last_run_for(day))
+        if note:
+            st.warning(note)
         m = card_model(ps.load_card(day), ps.load_reasons(day), fo_only=fo_only, now_ist=now_ist)
         with top[4].popover("Copy"):
             st.code(card_text(m), language=None)

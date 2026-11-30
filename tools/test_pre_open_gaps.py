@@ -124,5 +124,12 @@ def test_safe_url_allows_only_http_and_encodes():
     assert safe_url(None) is None
 
 
+def test_run_error_note_only_when_the_day_had_an_error():
+    from desk_pages.pre_open_gaps import run_error_note
+    assert run_error_note(None) is None
+    assert run_error_note({"error": None}) is None
+    assert "corporate actions" in run_error_note({"error": "corporate actions: 403"})
+
+
 def test_mounted_once_in_dashboard_app():
     assert APP_TEXT.count("dpages.home_preopen_gaps()") == 1

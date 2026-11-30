@@ -30,21 +30,100 @@ def _bhav_frame(day):
                          "trade_date": [day.isoformat()] * len(rows)})
 
 
-def _deps(*, all_err=None, fo_err=None, bhav=lambda d: None, calls=None):
+def _deps(*, all_err=None, fo_err=None, bhav=lambda d: None, calls=None, ex_date=None,
+          filings=None, rows_fn=None):
     calls = calls if calls is not None else {}
 
     def fetch_preopen(key):
+        rows = parse_preopen(PRE)
+        if rows_fn:
+            rows = rows_fn(rows)
         if key == "ALL":
-            return ([], all_err) if all_err else (parse_preopen(PRE), None)
-        return ([], fo_err) if fo_err else ([r for r in parse_preopen(PRE) if r.symbol == "ZETWERK"], None)
+            return ([], all_err) if all_err else (rows, None)
+        return ([], fo_err) if fo_err else ([r for r in rows if r.symbol == "ZETWERK"], None)
 
     def fetch_filings(days, today):
         calls["filings"] = (days, today)
-        return FILINGS
+        return FILINGS if filings is None else filings
 
-    return job.Deps(fetch_preopen=fetch_preopen, fetch_ex_date=lambda d: ([], None),
-                    fetch_filings=fetch_filings, fetch_deals_for=lambda d: ([], None),
+    def fetch_deals_for(d):
+        calls["deals_day"] = d
+        return [], None
+
+    return job.Deps(fetch_preopen=fetch_preopen, fetch_ex_date=ex_date or (lambda d: ([], None)),
+                    fetch_filings=fetch_filings, fetch_deals_for=fetch_deals_for,
                     fetch_bhav=bhav, sector_lookup=lambda syms: {})
+
+
+INTERARCH_SPLIT = [{"symbol": "INTERARCH", "subject":
+                    "Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 2/- Per Share"}]
+
+
+def _small_bhav(day):
+    return pd.DataFrame({"symbol": ["X"], "turnover": [1e7], "open": [1.0], "high": [1.0],
+                         "low": [1.0], "close": [1.0], "trade_date": [day.isoformat()]})
+
+
+# ── Final-review fixes (Important 1–4) ────────────────────────────────────────
+
+def test_prev_session_is_fetched_when_missing_from_store(db):
+    """Store holds 26-Nov but not 27-Nov (machine off / bhav late): prev must be 27-Nov."""
+    ps.save_bhav("2026-11-26", _small_bhav(date(2026, 11, 26)), db_path=db)
+    calls = {}
+    job.run(deps=_deps(calls=calls, bhav=lambda d: _small_bhav(d) if d == date(2026, 11, 27) else None),
+            db_path=db)
+    assert calls["filings"][0] == 4 and calls["deals_day"] == date(2026, 11, 27)
+
+
+def test_prev_session_skips_a_holiday(db):
+    """Tuesday 01-Dec after a Monday 30-Nov holiday: prev is Friday 27-Nov, not the holiday."""
+    from dataclasses import replace
+    tue = lambda rows: [replace(r, updated_at=r.updated_at.replace(day=1, month=12)) if r.updated_at else r
+                        for r in rows]
+    calls = {}
+    job.capture_only(deps=_deps(calls=calls, rows_fn=tue,
+                                bhav=lambda d: _small_bhav(d) if d == date(2026, 11, 27) else None),
+                     db_path=db)
+    assert calls["deals_day"] == date(2026, 11, 27) and calls["filings"][0] == 5
+
+
+def test_window_ends_at_the_earliest_auction_stamp(db):
+    """Rows stamped 09:08:16 and 09:08:30; a filing at 09:08:20 is after the auction."""
+    from dataclasses import replace
+    def stamps(rows):
+        out = []
+        for r in rows:
+            if r.updated_at:
+                s = 16 if r.symbol == "ZETWERK" else 30
+                r = replace(r, updated_at=r.updated_at.replace(second=s))
+            out.append(r)
+        return out
+    late = [{"symbol": "ZETWERK", "company": "Zetwerk", "when": "30-Nov-2026 09:08:20",
+             "category": "Bagging/Receiving of orders/contracts", "text": "Order received", "pdf": "", "industry": ""}]
+    job.run(deps=_deps(rows_fn=stamps, filings=FILINGS + late), db_path=db)
+    r = ps.load_reasons("2026-11-30", db_path=db)
+    z = r[r.symbol == "ZETWERK"]
+    assert set(z[z.is_primary == 1].tier) == {"NONE"} and (z.later_today == 1).any()
+
+
+def test_empty_filings_read_is_an_error(db):
+    res = job.run(deps=_deps(filings=[]), db_path=db)
+    assert res["error"] and "filings" in res["error"]
+
+
+def test_degraded_recapture_keeps_a_clean_day(db):
+    good = job.run(deps=_deps(ex_date=lambda d: (INTERARCH_SPLIT, None)), db_path=db)
+    assert good["error"] is None
+    before = ps.load_card("2026-11-30", db_path=db).set_index("symbol").loc["INTERARCH", "factor"]
+    bad = job.run(deps=_deps(ex_date=lambda d: ([], "403 Forbidden")), db_path=db)
+    after = ps.load_card("2026-11-30", db_path=db).set_index("symbol").loc["INTERARCH", "factor"]
+    assert before == pytest.approx(0.2) and after == pytest.approx(0.2)
+    assert bad["error"] and "kept" in bad["error"]
+
+
+def test_run_error_for_the_day_is_readable(db):
+    job.run(deps=_deps(filings=[]), db_path=db)
+    assert "filings" in (ps.last_run_for("2026-11-30", db_path=db) or {}).get("error", "")
 
 
 @pytest.fixture
@@ -90,8 +169,11 @@ def test_job_backfills_missing_outcomes(db):
 
 
 def test_capture_only_skips_bhav(db):
+    """capture_only fetches prev-session bhav (one prior file) but never the trade date."""
     def boom(d):
-        raise AssertionError("capture_only must not fetch bhavcopy")
+        if d == TD:
+            raise AssertionError("capture_only must not fetch the trade date's bhavcopy")
+        return _small_bhav(d)
     res = job.capture_only(deps=_deps(bhav=boom), db_path=db)
     assert res["written"] == 4 and res["error"] is None
 
