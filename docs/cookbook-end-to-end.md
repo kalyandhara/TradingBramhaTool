@@ -26,7 +26,7 @@ TradingBramha is a **personal research desk**, not a trading system. It is a col
 ### 1.1 Prerequisites
 
 | Tool | Role |
-|------|------|
+| --- | --- |
 | Python 3.9+ (invoked as `py -3` on Windows) | Core runtime |
 | Streamlit | Dashboard (`dashboard_app.py`) |
 | yfinance | NSE OHLCV + `.info` fundamentals |
@@ -70,7 +70,7 @@ The machine runs **US Eastern**; NSE runs **IST** (9.5 hours ahead). Local marke
 
 ## 2. Pipeline architecture (end to end)
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │  DAILY RUN — screener_pipeline.py (manual or scheduled)     │
 └─────────────────────────────────────────────────────────────┘
@@ -122,7 +122,7 @@ The machine runs **US Eastern**; NSE runs **IST** (9.5 hours ahead). Local marke
 ### Key modules (what each owns)
 
 | Module | Owns |
-|--------|------|
+| --- | --- |
 | `screener_pipeline.py` | Daily NSE bhavcopy + Chartink → scoring → Excel shortlist |
 | `dashboard_app.py` | Manual-trigger Streamlit desk (tabs call existing CLI tools) |
 | `desk_pages/stock_panels.py` | Per-stock panels: fundamentals header/history, red flags, ownership, momentum, horizon geometry, business direction |
@@ -164,7 +164,7 @@ From the dashboard, open a symbol → **Analyze** deep-link → Stock Analyzer w
 
 Then the **Business Direction panel** (rendered in `stock_panels.py`):
 
-```
+```text
 trajectory        72  STRONG   Rev YoY 25% vs 3Y CAGR 10% (+15pp)
 valuation vs hist 68  MODERATE P/E 18.5x vs own 3Y median 22x (-16%)
 earnings quality  85  STRONG   FCF 120 vs net profit 100 (+20%)
@@ -191,6 +191,7 @@ py -3 tools/screener_pipeline.py
 ```
 
 What happens:
+
 1. NSE bhavcopy fetched (new zip format first, old CSV fallback)
 2. Top ~5000 by traded value + two Chartink volume screeners (Darvas, Nimblr)
 3. Dedup → 300d OHLCV via yfinance (.NS) + Nifty50 reference
@@ -210,7 +211,7 @@ py -3 tools/business_direction.py TITAN.NS RELIANCE.NS --json assessment.json
 
 Output per symbol:
 
-```
+```text
 TITAN.NS: IMPROVING (score 78)  coverage 8/8
   Trajectory                72    STRONG      Rev YoY 25.0% vs 3Y CAGR 10.0% (+15.0pp)
   Valuation vs History      68    MODERATE    P/E 18.5x vs own 3Y median 22.0x (-15.9%)
@@ -303,7 +304,7 @@ py -3 tools/install_task.ps1
 ## 5. Known traps & workarounds (read before debugging)
 
 | Trap | Symptom | Fix |
-|------|---------|-----|
+| --- | --- | --- |
 | **Stale Streamlit modules** (`streamlit-stale-module-trap`) | Edits to helper modules not reflected on :8501 | Verify on a fresh :8502 process; ask user to restart |
 | **PWA service-worker cache** (`pwa-service-worker-cache`) | JS fixes never reach installed clients | `sw.js` served cache-first from fixed cache name → now network-first for code. Verify through the path the user loads, not a side port |
 | **Timezone offset** (`machine-timezone-eastern`) | Local market-hours windows off by 9.5h vs NSE (IST) | Anchor to IST or use rolling windows; never trust local-date filters for NSE data |
@@ -327,7 +328,7 @@ py -3 tools/install_task.ps1
 
 ## 7. Troubleshooting quick reference
 
-```
+```text
 Module import fails
   └─ Run from repo root: py -3 -c "import sys; sys.path.insert(0,'tools'); import <module>"
 
