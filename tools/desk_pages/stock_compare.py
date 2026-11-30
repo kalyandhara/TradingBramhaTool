@@ -11,6 +11,7 @@ symbol, cached) and rendering via `report_style.py` primitives.
 from __future__ import annotations
 
 from datetime import date
+from html import escape as _escape
 
 import pandas as pd
 import streamlit as st
@@ -41,19 +42,6 @@ def _fundamentals(symbol: str) -> dict:
         return {}
     try:
         return council.fetch_fundamentals(symbol) or {}
-    except Exception:
-        return {}
-
-
-@st.cache_data(ttl=60 * 60, show_spinner=False)
-def _fundamentals_deep(symbol: str) -> dict:
-    """yfinance statement layer for one symbol — cached an hour, {} on failure."""
-    try:
-        import fundamentals_deep as fdeep
-    except Exception:
-        return {}
-    try:
-        return fdeep.derive_fundamentals(symbol) or {}
     except Exception:
         return {}
 
@@ -101,10 +89,10 @@ def _fund_chips(fund: dict) -> str:
     chips = []
     if fund.get("sector"):
         chips.append(f'<span style="background:#eef4fb;border-radius:6px;padding:2px 8px;'
-                     f'margin-right:6px;font-size:11px;color:#1d4ed8;">{fund["sector"]}</span>')
+                     f'margin-right:6px;font-size:11px;color:#1d4ed8;">{_escape(str(fund["sector"]))}</span>')
     if fund.get("industry"):
         chips.append(f'<span style="background:#f0fdf4;border-radius:6px;padding:2px 8px;'
-                     f'margin-right:6px;font-size:11px;color:#166534;">{fund["industry"]}</span>')
+                     f'margin-right:6px;font-size:11px;color:#166534;">{_escape(str(fund["industry"]))}</span>')
     mcap = fund.get("market_cap")
     if mcap:
         cr = float(mcap) / 1e7
@@ -153,8 +141,6 @@ def render() -> None:
 
     a_fund = _fundamentals(a_sym) if a_sym else {}
     b_fund = _fundamentals(b_sym) if b_sym else {}
-    a_deep = _fundamentals_deep(a_sym) if a_sym else {}
-    b_deep = _fundamentals_deep(b_sym) if b_sym else {}
 
     # ── recorded metrics table (parallel A / B columns) ───────────
     st.markdown("### Recorded metrics")
@@ -175,8 +161,8 @@ def render() -> None:
 
     hdr = st.columns([2, 2, 2])
     hdr[0].markdown("**Metric**")
-    hdr[1].markdown(f"**{a_sym or 'A'}**")
-    hdr[2].markdown(f"**{b_sym or 'B'}**")
+    hdr[1].markdown(f"**{_escape(a_sym or 'A')}**")
+    hdr[2].markdown(f"**{_escape(b_sym or 'B')}**")
     for mdef in metric_defs:
         if isinstance(mdef, str):
             label, key, fmt = mdef, mdef, "{:.2f}"
@@ -199,9 +185,9 @@ def render() -> None:
     st.markdown("### Fundamentals")
     f1, f2 = st.columns(2)
     with f1:
-        _render_stock_card(a_sym, a_bar_rows, a_fund, a_deep)
+        _render_stock_card(a_sym, a_bar_rows, a_fund)
     with f2:
-        _render_stock_card(b_sym, b_bar_rows, b_fund, b_deep)
+        _render_stock_card(b_sym, b_bar_rows, b_fund)
 
     # ── pattern context: 52W range ────────────────────────────────
     st.markdown("### Pattern context — 52-week range")
@@ -226,7 +212,7 @@ def render() -> None:
         _candle_panel(b_sym, b_bar_rows, rng, intv, show_vol, show_ema, show_rsi, "B")
 
 
-def _render_stock_card(symbol: str, rows: list, fund: dict, deep: dict) -> None:
+def _render_stock_card(symbol: str, rows: list, fund: dict) -> None:
     """Header chip strip + a compact fundamentals line for one stock."""
     if not symbol:
         st.markdown("—")
