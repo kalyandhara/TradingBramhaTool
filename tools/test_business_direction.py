@@ -152,6 +152,66 @@ def test_trajectory_all_missing():
     assert res["n_used"] == 0
 
 
+# --- valuation vs history axis tests ----------------------------------------
+def _make_closes(points: dict[str, float]):
+    """points: {period_iso: close_price} → pandas Series indexed by date."""
+    import pandas as pd
+    dates = pd.to_datetime(list(points.keys()))
+    return pd.Series(list(points.values()), index=dates)
+
+
+def test_valuation_discount_vs_own_history():
+    annual = [
+        {"period": "2023-03-31", "eps": 10.0},
+        {"period": "2024-03-31", "eps": 12.0},
+        {"period": "2025-03-31", "eps": 15.0},
+    ]
+    # P/E at year-ends: 150/10=15, 240/12=20, 375/15=25 → median 20
+    closes = _make_closes({"2023-03-31": 150.0, "2024-03-31": 240.0, "2025-03-31": 375.0})
+    # current P/E 16 → -20% vs median → high score
+    res = bd._score_valuation_vs_history({"pe": 16.0}, {"annual": annual}, closes=closes)
+    assert res["score"] >= 70, res
+    assert res["verdict"] == "STRONG"
+    assert res["missing"] == []
+
+
+def test_valuation_premium_vs_own_history():
+    annual = [
+        {"period": "2023-03-31", "eps": 10.0},
+        {"period": "2024-03-31", "eps": 12.0},
+        {"period": "2025-03-31", "eps": 15.0},
+    ]
+    closes = _make_closes({"2023-03-31": 150.0, "2024-03-31": 240.0, "2025-03-31": 375.0})
+    # current P/E 30 → +50% vs median → low score
+    res = bd._score_valuation_vs_history({"pe": 30.0}, {"annual": annual}, closes=closes)
+    assert res["score"] <= 30, res
+    assert res["verdict"] == "POOR"
+
+
+def test_valuation_no_closes_is_missing():
+    annual = [{"period": "2023-03-31", "eps": 10.0}]
+    res = bd._score_valuation_vs_history({"pe": 16.0}, {"annual": annual}, closes=None)
+    assert res["score"] is None
+    assert res["verdict"] is None
+
+
+def test_valuation_fewer_than_two_priced_year_ends_is_missing():
+    # Only one year-end priceable → fewer than 2 → missing
+    annual = [{"period": "2023-03-31", "eps": 10.0}]
+    closes = _make_closes({"2023-03-31": 150.0})
+    res = bd._score_valuation_vs_history({"pe": 16.0}, {"annual": annual}, closes=closes)
+    assert res["score"] is None
+    assert res["verdict"] is None
+
+
+def test_valuation_no_pe_in_fundamentals():
+    annual = [{"period": "2023-03-31", "eps": 10.0}, {"period": "2024-03-31", "eps": 12.0}]
+    closes = _make_closes({"2023-03-31": 150.0, "2024-03-31": 240.0})
+    res = bd._score_valuation_vs_history({}, {"annual": annual}, closes=closes)
+    assert res["score"] is None
+    assert res["verdict"] is None
+
+
 if __name__ == "__main__":
     test_module_imports()
     check("module imports", True)
@@ -181,6 +241,16 @@ if __name__ == "__main__":
     check("trajectory partial missing still scores", True)
     test_trajectory_all_missing()
     check("trajectory all missing", True)
+    test_valuation_discount_vs_own_history()
+    check("valuation discount vs own history", True)
+    test_valuation_premium_vs_own_history()
+    check("valuation premium vs own history", True)
+    test_valuation_no_closes_is_missing()
+    check("valuation no closes missing", True)
+    test_valuation_fewer_than_two_priced_year_ends_is_missing()
+    check("valuation fewer than two year-ends missing", True)
+    test_valuation_no_pe_in_fundamentals()
+    check("valuation no PE missing", True)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s):")
         for f in FAILURES:
