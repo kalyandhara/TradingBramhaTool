@@ -110,6 +110,35 @@ def render() -> None:
         "Context, not a signal — no winner is picked."
     )
 
+    # ── styled inputs / selectors ─────────────────────────────────
+    st.markdown(
+        """
+        <style>
+        /* text inputs: Stock A / Stock B */
+        div[data-testid="stTextInput"] input {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 13px;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+        }
+        /* combo boxes: Range / Interval */
+        div[data-testid="stSelectbox"] > div {
+            font-size: 13px;
+        }
+        /* quick-compare pills */
+        div[data-testid="stButton"] > button {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            border-radius: 6px;
+            padding: 4px 10px;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     # ── selector row ──────────────────────────────────────────────
     c1, c2, c3 = st.columns([2, 2, 1])
     a = c1.text_input("Stock A", key="sc_a", placeholder="e.g. RELIANCE.NS")
