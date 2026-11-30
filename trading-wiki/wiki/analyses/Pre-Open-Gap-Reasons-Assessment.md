@@ -330,7 +330,11 @@ through the bhavcopy backfill before giving any reason tier more weight than "co
 
 ## Outcome (fill in later)
 
-- Coverage rates after 20+ captured sessions; whether the snapshot-persistence probe held; the §8 study verdict.
+**Phase-0 probes (2026-11-29 23:48 EST = 30-Nov 10:18 IST):**
+- **Snapshot persistence.** At 10:18 IST the endpoint still served `30-Nov-2026 09:08:24`. Whether it holds through the evening (the job runs 19:30–20:30 IST) is checked by the first scheduled run. The job takes its trade date from the feed, so a wrong-day snapshot cannot be mis-filed.
+- **Deals history.** `/api/historical/bulk-deals` returns HTML, so it is not usable. `/api/historicalOR/bulk-block-short-deals?optionType=bulk_deals|block_deals&from=&to=` returns JSON by date: 70 bulk and 11 block deals for 27-Nov, with fields `BD_DT_DATE, BD_SYMBOL, BD_CLIENT_NAME, BD_BUY_SELL, BD_QTY_TRD, BD_TP_WATP`. **T1b is enabled**, reading the previous session's deals.
+- **Announcements depth.** The date-ranged stream returns 2,772 rows for 9–15 Jan 2024 and 728 for 8–10 Mar 2021, so a multi-year §8 backfill is feasible.
+- Still to come: coverage rates after 20+ captured sessions, and the §8 study verdict.
 
 ## Related Pages
 

@@ -1,6 +1,11 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-11-29] probe | Pre-open phase 0: deals history found, filings back to 2021
+- `historicalOR/bulk-block-short-deals` gives date-ranged bulk and block deals (70 and 11 on 27-Nov), so T1b is enabled. `/api/historical/bulk-deals` returns HTML.
+- The announcements stream answers for 2024-01 and 2021-03, so the §8 backfill is feasible.
+- The pre-open snapshot was still the 09:08 one at 10:18 IST. Evening persistence will be checked by the first scheduled run. See [[analyses/Pre-Open-Gap-Reasons-Assessment]] (Outcome).
+
 ## [2026-11-29] assessment | Pre-Open Gap Reasons: card + ontology impact nodes (not built)
 - [[analyses/Pre-Open-Gap-Reasons-Assessment]] is an end-to-end study for a "Pre-Open Gaps" card whose Reason column feeds ontology impact nodes. It answers the user's reference card and revives the parked plan (2026-10-22).
 - **Live probe, 30-Nov-2026 09:58 IST:** NSE pre-open `FO` (218 rows) and `ALL` (2,348 rows) are free and still served the 09:08 snapshot. `ALL` has no marketCap.
