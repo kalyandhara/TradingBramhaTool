@@ -64,6 +64,7 @@ PAGES: dict[str, str] = {
     "Scheduler Hub": "scheduler_hub",
     "Screener": "screener",
     "Pipeline Log": "pipeline_log",
+    "Portfolio": "portfolio",
     "High-Growth Screener": "high_growth_screener",
     "Sector wise Navigation": "sector_lobby",
     "Glossary": "glossary",
