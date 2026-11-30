@@ -9239,6 +9239,43 @@ if current_page == "Breakout Scans" and st.session_state.get("bscan_src") == _BK
                         "short_10y": len(bks.short_history(_fr, 2520)),
                         "short_5y": len(bks.short_history(_fr, 1260)),
                     }
+                    # Inline sparkline for every result symbol (built from the
+                    # history we already downloaded — no extra fetch). Red dashed
+                    # line marks the breakout level; dot is the latest close.
+                    import base64, io
+                    import matplotlib
+                    matplotlib.use("Agg")
+                    import matplotlib.pyplot as plt
+                    _sparks = {}
+                    for r in st.session_state["bks_results"]["rows"]:
+                        f = _fr.get(r["symbol"])
+                        if f is None or f.empty or "close" not in f.columns:
+                            continue
+                        close = f["close"].dropna()
+                        if len(close) < 2:
+                            continue
+                        fig, ax = plt.subplots(figsize=(2.0, 0.5), dpi=100)
+                        ax.plot(close.values, color="#2c7fb8", linewidth=1.0)
+                        lvl = r.get("broke_level")
+                        if lvl is not None:
+                            try:
+                                ax.axhline(float(lvl), color="#d62728",
+                                           linewidth=0.7, linestyle=(0, (4, 4)),
+                                           alpha=0.75)
+                            except (TypeError, ValueError):
+                                pass
+                        ax.scatter([len(close) - 1], [float(close.iloc[-1])],
+                                   color="#2c7fb8", s=14, zorder=3)
+                        ax.axis("off")
+                        fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+                        buf = io.BytesIO()
+                        fig.savefig(buf, format="png", dpi=100,
+                                    transparent=True, pad_inches=0.02)
+                        plt.close(fig)
+                        _sparks[r["symbol"]] = ("data:image/png;base64,"
+                                                + base64.b64encode(
+                                                    buf.getvalue()).decode())
+                    st.session_state["bks_sparklines"] = _sparks
                 except Exception as exc:
                     st.error(f"Breakout scan failed: {exc}")
 
@@ -9258,8 +9295,9 @@ if current_page == "Breakout Scans" and st.session_state.get("bscan_src") == _BK
                 st.info("No stock cleared the selected durations today.")
             else:
                 _bdf = pd.DataFrame(_res["rows"])
+                _sparks = st.session_state.get("bks_sparklines", {})
                 _bdf.insert(0, "Chart", _bdf["symbol"].map(
-                    lambda s: f"http://localhost:5001/?symbol={s}.NS&tf=1d"))
+                    lambda s: _sparks.get(s)))
                 _bdf.insert(1, "Analyze", _bdf["symbol"].map(_analyze_url))
                 _bdf = _bdf.rename(columns={
                     "symbol": "Symbol", "longest": "Longest", "tiers": "Cleared",
@@ -9275,8 +9313,9 @@ if current_page == "Breakout Scans" and st.session_state.get("bscan_src") == _BK
                 st.dataframe(
                     _bdf[_keep], width="stretch", hide_index=True,
                     column_config={
-                        "Chart": st.column_config.LinkColumn(
-                            "Chart", display_text="Open Chart", width="small"),
+                        "Chart": st.column_config.ImageColumn(
+                            "Chart", width="small", help="Sparkline — close over "
+                            "the scanned history, red dashed line = breakout level"),
                         "Analyze": _analyze_colcfg(),
                         "% Chg": st.column_config.NumberColumn(format="%.2f%%"),
                         "Above %": st.column_config.NumberColumn(format="%.1f%%"),
