@@ -196,6 +196,24 @@ def log_run(trade_date: str | None, *, n_rows: int, n_card: int, error: str | No
                    n_rows, n_card, error))
 
 
+def last_run_for(trade_date: str, db_path=DB_PATH) -> dict | None:
+    """The newest run row for one trade date (its error is what the card shows)."""
+    init_db(db_path)
+    with _connect(db_path) as c:
+        c.row_factory = sqlite3.Row
+        r = c.execute("SELECT * FROM runs WHERE trade_date=? ORDER BY run_at DESC LIMIT 1",
+                      (trade_date,)).fetchone()
+    return dict(r) if r else None
+
+
+def has_clean_run(trade_date: str, db_path=DB_PATH) -> bool:
+    """True when some run stored this trade date without any error."""
+    init_db(db_path)
+    with _connect(db_path) as c:
+        return c.execute("SELECT 1 FROM runs WHERE trade_date=? AND error IS NULL LIMIT 1",
+                         (trade_date,)).fetchone() is not None
+
+
 def last_run(db_path=DB_PATH) -> dict | None:
     init_db(db_path)
     with _connect(db_path) as c:
