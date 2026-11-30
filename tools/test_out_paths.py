@@ -127,8 +127,6 @@ def test_directories_matching_the_pattern_are_skipped(paths):
 @pytest.mark.parametrize("mod,needle", [
     ("screener_pipeline", 'out_path(f"screener_'),
     ("sector_rotation", 'out_path(\n        f"sector_rotation_'),
-    ("multibagger_candidates", 'out_path(f"multibagger_candidates_'),
-    ("promoter_profit_surprise", 'out_path(f"promoter_profit_surprise_'),
 ])
 def test_writers_route_through_out_paths(mod, needle):
     src = (pathlib.Path(__file__).resolve().parent / f"{mod}.py").read_text(
@@ -140,8 +138,7 @@ def test_no_writer_still_targets_the_repo_root():
     """A new dated file written to BASE_DIR is the clutter coming back."""
     here = pathlib.Path(__file__).resolve().parent
     offenders = []
-    for name in ("screener_pipeline", "sector_rotation", "multibagger_candidates",
-                 "promoter_profit_surprise", "nse_shareholding_fetch",
+    for name in ("screener_pipeline", "sector_rotation", "nse_shareholding_fetch",
                  "dashboard_app"):
         for line in (here / f"{name}.py").read_text(encoding="utf-8").splitlines():
             s = line.strip()

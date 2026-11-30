@@ -46,6 +46,7 @@ except ImportError:
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 import out_paths as _out
+from cache_paths import CACHE_ROOT
 
 # NSE sectoral index proxies (Yahoo Finance tickers) keyed by screener.in's
 # granular "Industry" label (NOT the broader "Sector" label — screener.in's
@@ -294,7 +295,7 @@ NSE_INDEX_NAMES = {
     "^CNXCONSUM":           "Nifty India Consumption",
 }
 
-_NSE_CACHE_DIR = Path(__file__).resolve().parent / "cache" / "nse_indices"
+_NSE_CACHE_DIR = CACHE_ROOT / "nse_indices"
 
 #: Calendar days to walk back looking for a session file. NSE publishes nothing
 #: on weekends or holidays, so "no file for today" is the normal Sunday state and
@@ -501,7 +502,7 @@ def run(export_path: Path) -> None:
     # Merge into the existing workbook (Rotation Map / Promoter+FII sheets from the
     # other tools may already live here) rather than overwriting the whole file —
     # pd.ExcelWriter's default mode recreates the file from scratch and silently
-    # destroys any sheets written by sector_rotation_trail.py / promoter_profit_surprise.py.
+    # destroys any sheets written by sector_rotation_trail.py.
     if out_path.exists():
         wb = openpyxl.load_workbook(out_path)
     else:

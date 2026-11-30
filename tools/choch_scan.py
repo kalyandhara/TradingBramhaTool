@@ -16,7 +16,7 @@ Usage:
     py -3 tools/choch_scan.py --universe totalmarket --displacement
     py -3 tools/choch_scan.py --symbols TCS,INFY,RELIANCE
 
-Writes tools/cache/choch_scan_<ts>.csv and prints the table.
+Writes <cache>/choch_scan_<ts>.csv and prints the table.
 """
 from __future__ import annotations
 
@@ -31,10 +31,11 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from breakout_scan import download_history  # noqa: E402
+from cache_paths import CACHE_ROOT
 
 UNIVERSES = {
-    "nifty500": HERE / "cache" / "nse_nifty500_constituents.json",
-    "totalmarket": HERE / "cache" / "nse_niftytotalmarket_constituents.json",
+    "nifty500": CACHE_ROOT / "nse_nifty500_constituents.json",
+    "totalmarket": CACHE_ROOT / "nse_niftytotalmarket_constituents.json",
 }
 
 
@@ -144,7 +145,7 @@ def main() -> None:
         print("No bullish CHoCH found.")
         return
     ts = dt.datetime.now().strftime("%Y%m%d_%H%M")
-    path = HERE / "cache" / f"choch_scan_{ts}.csv"
+    path = CACHE_ROOT / f"choch_scan_{ts}.csv"
     res.to_csv(path, index=False)
     with pd.option_context("display.max_rows", 500, "display.width", 200):
         print(res.to_string(index=False))

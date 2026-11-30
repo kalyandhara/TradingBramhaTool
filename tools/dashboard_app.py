@@ -4,8 +4,7 @@ dashboard_app.py
 Manual-trigger Streamlit dashboard for the screener pipeline + per-stock analyzer.
 
 Wraps the existing CLI tools (screener_pipeline.py, screener_scraper.py,
-multibagger_candidates.py, promoter_profit_surprise.py, nse_shareholding_fetch.py,
-sector_rotation.py, sector_rotation_trail.py, ew_module.py) without duplicating
+nse_shareholding_fetch.py, sector_rotation.py, sector_rotation_trail.py, ew_module.py) without duplicating
 their logic — every tab below just calls the same functions those scripts already
 expose, then renders the result.
 
@@ -42,9 +41,8 @@ import timeframe_board as tfb
 import horizon_geometry as hgeo
 import opportunity_hub as oh
 import screener_scraper as ss
-import multibagger_candidates as mb
-import promoter_profit_surprise as pps
 import nse_shareholding_fetch as nse
+import nse_universe as nu
 import sector_rotation as secrot
 import sector_rotation_trail as secrot_trail
 import portfolio_db as db
@@ -1093,7 +1091,7 @@ def _symbol_jump_from_box() -> None:
 # must match a "if current_page == '...':" block below exactly.
 # ──────────────────────────────────────────────────────────────────────────────
 PAGE_GROUPS = {
-    "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Other Screeners", "Scanner Hub",
+    "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Scanner Hub",
                          "Breakout Scans", "High-Growth Screener", "SVP Structure"],
     "Market Intel":     ["Market Health", "Market Sentiment", "India Market Intel", "OI Momentum"],
     "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
@@ -1112,7 +1110,6 @@ PAGE_BLURBS = {
     "Delete Funnel":        "SCAN · Technofunda 8-filter noise sieve — deletes to a shortlist",
     "Hidden Treasures":     "SCAN · Small/micro-cap conviction screen — ownership + quality",
     "Screener":             "SCAN — start here · The core NSE screen with the saved pipeline",
-    "Other Screeners":      "SCAN · Ownership pipeline, sector rotation, bulk data",
     # COMPUTED, not typed. This read "24 pattern scanners" against a registry of  # claims-lint: checked B-79
     # 46 -- stale since whenever the 25th shipped, and sitting one hover away
     # from a Home tile that counts the registry correctly (B-79).
@@ -1654,9 +1651,10 @@ def cached_health_basket(size: int):
 @st.cache_data(ttl=3600, show_spinner=False)
 def cached_fno_symbols() -> set[str]:
     """NSE F&O (derivative-eligible) symbols for the Scanner Hub 'F&O only'
-    filter. Reads tools/cache/fno_symbols.json (bare NSE codes). Returns an
+    filter. Reads <cache>/fno_symbols.json (bare NSE codes). Returns an
     empty set if the file is missing/unreadable, in which case the pill hides."""
-    path = Path(__file__).resolve().parent / "cache" / "fno_symbols.json"
+    from cache_paths import CACHE_ROOT
+    path = CACHE_ROOT / "fno_symbols.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         syms = data["symbols"] if isinstance(data, dict) else data
@@ -4109,6 +4107,46 @@ def _earn_cols(symbol, df) -> dict:
     }
 
 
+def _quarter(d: date) -> tuple[int, int]:
+    """Calendar quarter of a date, as (year, 1-4)."""
+    return (d.year, (d.month - 1) // 3 + 1)
+
+
+def _earn_season_cell(past_earn: date | None, df: pd.DataFrame,
+                      nifty: pd.DataFrame) -> str:
+    """B-195 — one results-season cell for a Watchlist row.
+
+    "DD-Mon · ✓ CAR:+2.4%" when there is a cached results date and enough
+    history to compute the d0..d+5 abnormal return vs NIFTY 50
+    (`event_cascade._car_z`); just the date when CAR cannot be computed; blank
+    when there is no calendar at all. The ✓ marks a result that fell this
+    calendar quarter.
+
+    Nothing here is a signal — no entry, stop or target, unmeasured as a
+    ranking input (columns.py spec states this explicitly).
+    """
+    if past_earn is None:
+        return ""
+    try:
+        import event_cascade as _ecasc
+        import event_study as _es
+        when = pd.Timestamp(past_earn)
+        closes = pd.concat(
+            {"stock": df["close"], _es.MARKET: nifty["close"]}, axis=1).dropna()
+        closes.columns = ["stock", _es.MARKET]
+        if closes.empty or len(closes) < 60:
+            return str(past_earn)
+        pr = _es.pair_returns(closes, "stock", _es.MARKET)
+        cz = _ecasc._car_z(pr, when)
+        if cz is None:
+            return str(past_earn)
+        car, _z = cz
+        tick = " ✓" if _quarter(date.today()) == _quarter(past_earn) else ""
+        return f"{past_earn:%d %b}{tick} · CAR {car:+.1f}%"
+    except Exception:
+        return str(past_earn)
+
+
 def _earnings_fill_button(symbols, key: str) -> None:
     """Button that fetches the results CALENDAR for symbols missing from cache.
 
@@ -5651,6 +5689,7 @@ if current_page == "Home":
         # minutes-long wait on the landing page.
         st.markdown('<div id="tb-home-movers"></div>', unsafe_allow_html=True)
         st.markdown("#### 📈 What moved today")
+        dpages.home_preopen_gaps()
         if st.session_state.pop("home_trending_scroll", False):
             # st.markdown strips <script>, so — as with the ⌘K binding — a 1px
             # same-origin iframe reaches into the parent. Retries because the
@@ -5758,237 +5797,6 @@ if current_page == "Home":
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Tab 1 — Screener
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Screener":
-    st.subheader("Daily Screener Pipeline")
-    st.caption(
-        "Normally runs automatically at 4:05 PM via Task Scheduler. "
-        "Use this to trigger it manually (~3-4 min for ~200-250 stocks)."
-    )
-
-    today_path = (_out.resolve(f"screener_{date.today():%Y%m%d}.xlsx")
-                  or _out.out_path(f"screener_{date.today():%Y%m%d}.xlsx"))
-
-    col_a, col_b = st.columns(2)
-    with col_a:
-        if st.button("Run Screener Pipeline Now", type="primary"):
-            with st.spinner("Fetching Bhavcopy + Chartink, scoring stocks..."):
-                results = sp.run_pipeline()
-            if results is None or results.empty:
-                st.error("Pipeline produced no results — check Pipeline Log tab.")
-            else:
-                st.session_state["screener_results"] = results
-                st.success(f"Scored {len(results)} stocks.")
-
-    with col_b:
-        if today_path.exists():
-            if st.button("Load Today's Saved Results"):
-                st.session_state["screener_results"] = pd.read_excel(
-                    today_path, sheet_name="Shortlist"
-                )
-        else:
-            st.caption("No saved results for today yet.")
-
-    results = st.session_state.get("screener_results")
-    if results is not None and not results.empty:
-        filt = st.text_input("Filter by symbol contains")
-        view = results
-        if filt:
-            view = view[view["Symbol"].str.contains(filt.upper(), na=False)]
-
-        # Prepend a click-through "Chart" column that opens the multi-chart
-        # tool at localhost:5001 for each row. Bare NSE symbols get .NS so
-        # yfinance resolves (indices with a leading ^ pass through).
-        view = view.copy()
-        def _chart_url(s):
-            s = str(s).strip().upper()
-            if not s: return None
-            return f"http://localhost:5001/?symbol={s if ('.' in s or s.startswith('^')) else s + '.NS'}&tf=1d"
-        view.insert(1, "Chart", view["Symbol"].map(_chart_url))
-        view = _with_analyze_col(view, "Symbol", after="Chart")
-
-        uit.paginated_df(
-            view, key="screener_main",
-            column_config={
-                "Chart": st.column_config.LinkColumn(
-                    "Chart", help="Open in Chart Tool", display_text="Open ↗", width="small",
-                ),
-                "Analyze": _analyze_colcfg(),
-                "Minervini /8": st.column_config.ProgressColumn(min_value=0, max_value=8),
-                "TechnoFunda /6": st.column_config.ProgressColumn(min_value=0, max_value=6),
-                "Total /14": st.column_config.ProgressColumn(min_value=0, max_value=14),
-            },
-        )
-
-        if today_path.exists():
-            st.download_button(
-                "Download Excel", data=today_path.read_bytes(),
-                file_name=today_path.name,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
-
-        pick = st.selectbox("Send a symbol to Stock Analyzer", sorted(results["Symbol"].unique()))
-        if st.button("Analyze →"):
-            st.session_state["selected_symbol"] = pick
-            st.info("Symbol set — switch to the **Stock Analyzer** tab above.")
-
-        with st.expander("Bulk-add to Watchlist"):
-            bulk_picks = st.multiselect(
-                "Select symbols to add", sorted(results["Symbol"].unique()),
-                key="bulk_wl_picks",
-            )
-            if st.button("Add selected to Watchlist", key="bulk_wl_add"):
-                for sym in bulk_picks:
-                    db.add_watchlist_symbol(sym, "From Screener")
-                st.success(f"Added {len(bulk_picks)} symbol(s) to watchlist.")
-    else:
-        st.info("No results yet — run the pipeline or load today's saved file.")
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Tab 3 — Portfolio
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Portfolio":
-    st.subheader("Portfolio / Position Tracker")
-    
-    # Beginner-friendly help
-    help_panels.render("portfolio")
-    with st.form("add_position_form", clear_on_submit=True):
-        st.caption("Add a position")
-        c1, c2, c3 = st.columns(3)
-        p_symbol = c1.text_input("Symbol").strip().upper()
-        p_entry = c2.number_input("Entry price", min_value=0.0, step=0.5)
-        p_qty = c3.number_input("Quantity", min_value=0.0, step=1.0)
-        c4, c5, c6 = st.columns(3)
-        p_date = c4.date_input("Entry date", value=date.today())
-        p_stop = c5.number_input("Stop loss", min_value=0.0, step=0.5)
-        p_target = c6.number_input("Target", min_value=0.0, step=0.5)
-        p_notes = st.text_input("Notes (setup, thesis, etc.)")
-        if st.form_submit_button("Add Position", type="primary"):
-            if not p_symbol or p_entry <= 0 or p_qty <= 0:
-                st.warning("Symbol, entry price, and quantity are required.")
-            else:
-                db.add_position(p_symbol, p_entry, p_qty, p_date.isoformat(),
-                                 stop_loss=p_stop or None, target=p_target or None,
-                                 notes=p_notes)
-                st.success(f"Added {p_symbol}.")
-
-    import equity_curve as _ec      # B-110: drawdown, recorded or reconstructed
-    try:
-        _dd_html, _dd_caps = _ec.portfolio_strip(
-            db, lambda s: cached_fetch_ohlcv(s, days=1500, enforce_liquidity=False))
-    except Exception as _e:         # a card must not take the tracker down with it
-        _dd_html, _dd_caps = "", [f"Drawdown unavailable — {type(_e).__name__}: {_e}"]
-    st.markdown(_dd_html, unsafe_allow_html=True)
-    for _c in _dd_caps:
-        st.caption(_c)
-
-    open_pos = db.get_open_positions()
-    if open_pos.empty:
-        st.info("No open positions.")
-    else:
-        # ── Exposure (B-107) — the component the reference pipeline names and
-        # the desk did not have. It REPORTS and does not judge: every threshold
-        # here would be a statement about risk appetite, which is the owner's to
-        # make once and deliberately, not a default smuggled in by a card.
-        import sector_column as _sc
-
-        def _last_px(sym: str):
-            _d = cached_fetch_ohlcv(sym, enforce_liquidity=False)
-            if _d is None or _d.empty:
-                return None
-            return float(_d["close"].iloc[-1]), 0.0     # prev close unused here
-
-        _exp = prisk.exposure(open_pos, _last_px,
-                              portfolio_summary["total_capital"],
-                              sectors=_sc.symbol_sectors(
-                                  open_pos["symbol"].tolist()))
-        _cards, _caps = prisk.exposure_strip(_exp)
-        st.markdown(_cards, unsafe_allow_html=True)
-        for _c in _caps:
-            st.caption(_c)
-        # B-173: what sector labels miss — which holdings move as one.
-        import book_correlation as _bc
-        _bc.render(st, open_pos["symbol"].tolist(),
-                   lambda s_: cached_fetch_ohlcv(s_, enforce_liquidity=False),
-                   weights={r["symbol"]: float(r["entry_price"]) * float(r["quantity"])
-                            for _, r in open_pos.iterrows()}, key="pf_corr")
-
-        rows = []
-        for _, pos in open_pos.iterrows():
-            df = cached_fetch_ohlcv(pos["symbol"], enforce_liquidity=False)
-            current = float(df["close"].iloc[-1]) if df is not None and not df.empty else None
-            pl_pct = ((current - pos["entry_price"]) / pos["entry_price"] * 100
-                      ) if current else None
-            # R against the stop the trade was OPENED with (positions.initial_stop),
-            # not today's stop: a raised stop shrinks entry - stop, and R measured
-            # against it inflates every winner. Falls back to stop_loss for a row
-            # whose initial stop is unknown.
-            _r_stop = pos.get("initial_stop")
-            if _r_stop is None or pd.isna(_r_stop):
-                _r_stop = pos["stop_loss"]
-            r_mult = psz.r_multiple(pos["entry_price"], _r_stop, current)
-            rows.append({
-                "id": pos["id"], "Symbol": pos["symbol"], "Entry": pos["entry_price"],
-                "Qty": pos["quantity"], "Current": current,
-                "P&L %": gain_loss_badge(pl_pct) if pl_pct is not None else "—",
-                "R-Multiple": f"{r_mult:.2f}R" if r_mult is not None else "—",
-                "Stop": pos["stop_loss"], "Initial stop": pos.get("initial_stop"),
-                "Target": pos["target"],
-                "Entry Date": pos["entry_date"], "Notes": pos["notes"],
-            })
-        uit.paginated_df(pd.DataFrame(rows).drop(columns=["id"]), key="portfolio_open")
-
-        st.caption("Close a position")
-        close_id = st.selectbox(
-            "Position", open_pos["id"],
-            format_func=lambda i: f"#{i} — {open_pos.loc[open_pos['id'] == i, 'symbol'].iloc[0]}",
-        )
-        cc1, cc2, cc3 = st.columns(3)
-        close_price = cc1.number_input("Closed price", min_value=0.0, step=0.5)
-        close_date_in = cc2.date_input("Closed date", value=date.today())
-        if cc3.button("Close Position"):
-            if close_price <= 0:
-                st.warning("Enter the closed price.")
-            else:
-                db.close_position(close_id, close_price, close_date_in.isoformat())
-                st.success(f"Closed position #{close_id}.")
-
-    with st.expander("Trade journal (closed positions)"):
-        closed_pos = db.get_closed_positions()
-        if closed_pos.empty:
-            st.caption("No closed positions yet.")
-        else:
-            closed_pos = closed_pos.copy()
-            closed_pos["P&L %"] = (
-                (closed_pos["closed_price"] - closed_pos["entry_price"])
-                / closed_pos["entry_price"] * 100
-            ).apply(gain_loss_badge)
-            closed_pos["Result"] = closed_pos["closed_price"].ge(closed_pos["entry_price"]).map(
-                {True: "Win", False: "Loss"}
-            )
-            # Realised R against the opening stop. Blank, not 0, when the trade had
-            # no stop: an unbounded risk has no R, and 0R would read as a scratch.
-            _r = [psz.r_multiple(e, s0, x) for e, s0, x in zip(
-                closed_pos["entry_price"],
-                closed_pos.get("initial_stop", closed_pos["stop_loss"]),
-                closed_pos["closed_price"])]
-            closed_pos["R"] = [f"{v:+.2f}R" if v is not None else "—" for v in _r]
-            _rs = [v for v in _r if v is not None]
-            if _rs:
-                st.caption(f"Realised R over {len(_rs)} closed trade(s) with a stop: "
-                           f"mean **{sum(_rs) / len(_rs):+.2f}R**, "
-                           f"total **{sum(_rs):+.2f}R**. 1R = entry − the stop the "
-                           f"trade was opened with.")
-            uit.paginated_df(
-                closed_pos[["symbol", "entry_price", "closed_price", "quantity",
-                            "P&L %", "R", "Result", "entry_date", "closed_date", "notes"]],
-                key="portfolio_closed",
-            )
-
-
-# ──────────────────────────────────────────────────────────────────────────────
 # Tab 4 — Watchlist
 # ──────────────────────────────────────────────────────────────────────────────
 if current_page == "Watchlist":
@@ -6080,6 +5888,7 @@ if current_page == "Watchlist":
             m = _rmx.row(df, ref_date=_wl_ref)
             _age = m["ema_cross_age"]
             _to_cr = float((df["close"] * df["volume"]).tail(10).mean()) / 1e7
+            _earn = _earn_cols(w["symbol"], df)
             rows.append({
                 "Symbol": w["symbol"],
                 "close": last,
@@ -6094,7 +5903,12 @@ if current_page == "Watchlist":
                 # returned, and a rank of 90 in a flat market is a different fact
                 # from a rank of 90 in a strong one.
                 "rs_momentum": _wl_rs_mom(df),
-                **_earn_cols(w["symbol"], df),
+                **_earn,
+                # B-195 — results-season cell: last results date, ✓ this quarter,
+                # and the d0..d+5 abnormal return vs NIFTY 50. Computed from bars
+                # this page already fetched (df) plus NIFTY 50 (nifty_wl, fetched
+                # once at line 6087). No new network call per row.
+                "earn_season": _earn_season_cell(_earn.get("past_earn"), df, nifty_wl),
                 # Direction travels WITH the age: "12" alone does not say
                 # whether the cross was up or down, and the sign of that is the
                 # whole reading.
@@ -6349,79 +6163,6 @@ if current_page == "Watchlist":
                     st.success(f"Added {qa_sym} @ ₹{qa_price:,.2f} × {qa_qty:.0f}.")
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Tab 5 — Alerts
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Alerts":
-    st.subheader("Alerts")
-    st.caption(
-        "Checked on-demand each time this dashboard loads/refreshes — no background "
-        "process or push notifications, consistent with the manual-trigger model."
-    )
-
-    with st.form("add_alert_form", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        a_symbol = c1.text_input("Symbol (ignored for Performance)").strip().upper()
-        a_category = c2.selectbox("Category", db.ALERT_CATEGORIES)
-
-        if a_category == "Earnings":
-            a_target_date = st.date_input("Target date (earnings/event)",
-                                            value=date.today() + timedelta(days=7))
-            a_metric = a_operator = None
-            a_threshold = None
-        else:
-            metrics = db.ALERT_METRICS[a_category]
-            c3, c4, c5 = st.columns(3)
-            a_metric = c3.selectbox("Metric", metrics) if metrics else None
-            a_operator = c4.selectbox("Operator", db.ALERT_OPERATORS)
-            if a_metric == "wave_pos":
-                a_threshold = c5.selectbox("Wave", ["W1", "W2", "W3", "W4", "W5", "ABC", "unclear"])
-            else:
-                a_threshold = c5.number_input("Threshold", step=0.5)
-            a_target_date = None
-
-        a_note = st.text_input("Note")
-        if st.form_submit_button("Create Alert", type="primary"):
-            if a_category != "Performance" and not a_symbol:
-                st.warning("Symbol is required for this category.")
-            else:
-                db.add_alert(
-                    a_symbol or "PORTFOLIO", a_category, metric=a_metric, operator=a_operator,
-                    threshold=a_threshold,
-                    target_date=a_target_date.isoformat() if a_target_date else None,
-                    note=a_note,
-                )
-                st.success("Alert created.")
-
-    alerts_df = db.get_alerts(active_only=True)
-    if alerts_df.empty:
-        st.info("No active alerts.")
-    else:
-        rows = []
-        for _, a in alerts_df.iterrows():
-            triggered, detail = check_alert(a, portfolio_summary)
-            rows.append({
-                "id": a["id"], "Status": "🔴 TRIGGERED" if triggered else "⚪ Watching",
-                "Symbol": a["symbol"], "Category": a["category"],
-                "Condition": (f"{a['metric']} {a['operator']} {a['threshold']}"
-                              if a["category"] != "Earnings" else f"by {a['target_date']}"),
-                "Current": detail, "Note": a["note"],
-            })
-        alerts_view = pd.DataFrame(rows).sort_values("Status")
-        uit.paginated_df(alerts_view.drop(columns=["id"]), key="alerts_main")
-
-        del_id = st.selectbox(
-            "Deactivate/delete alert", alerts_df["id"],
-            format_func=lambda i: f"#{i} — {alerts_df.loc[alerts_df['id'] == i, 'symbol'].iloc[0]} "
-                                   f"({alerts_df.loc[alerts_df['id'] == i, 'category'].iloc[0]})",
-        )
-        dc1, dc2 = st.columns(2)
-        if dc1.button("Deactivate"):
-            db.deactivate_alert(del_id)
-            st.success(f"Deactivated alert #{del_id}.")
-        if dc2.button("Delete"):
-            db.delete_alert(del_id)
-            st.success(f"Deleted alert #{del_id}.")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -7005,227 +6746,6 @@ if current_page == "Opportunity Hub":
                                             _render_scanner_card(card, _ran)
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Delete Funnel — the technofunda 8-filter subtractive sieve (B-38).
-# Wraps technofunda_funnel: each filter can only DELETE; survivors are a
-# shortlist, not a buy list. The chart legs (F6-F8) are the ones backtested
-# separately (funnel_backtest.py); the fundamental legs are gathered live.
-# ──────────────────────────────────────────────────────────────────────────────
-_FUNNEL_TONE = {tff.PASS: "good", tff.CAVEAT: "warn", tff.DELETE: "risk"}
-
-
-@st.cache_data(ttl=900, show_spinner=False)
-def _funnel_bench_12m() -> float | None:
-    """Nifty trailing ~12-month return (fraction) for the F7 relative-strength
-    leg. Cached so a whole funnel run shares one benchmark read."""
-    try:
-        c = cached_fetch_nifty50(days=520)["close"].dropna()
-        n = tff.Thresholds().rs_lookback
-        if len(c) > n:
-            return float(c.iloc[-1] / c.iloc[-1 - n] - 1.0)
-    except Exception:
-        pass
-    return None
-
-
-def _funnel_context(symbol: str, bench_ret_12m: float | None) -> dict:
-    """Assemble one symbol's funnel context from the existing cached fetchers.
-    Fundamentals + red-flags are the slow legs; both are already st.cache_data."""
-    try:
-        # The DEEP statement payload (CAGRs, ROCE, FCF, D/E, interest coverage) —
-        # NOT cached_fetch_fundamentals, which is the yfinance .info snapshot.
-        deep = cached_fundamentals_deep(symbol)
-    except Exception:
-        deep = None
-    try:
-        flags = cached_red_flags(symbol)
-    except Exception:
-        flags = None
-    try:
-        price = cached_fetch_ohlcv(symbol, days=520)   # ≥252 bars for RS + 200DMA
-    except Exception:
-        price = None
-    return tff.build_context(symbol, deep=deep, flags=flags, price=price,
-                             bench_ret_12m=bench_ret_12m)
-
-
-def _render_funnel_survivor(result) -> None:
-    """One survivor card: the eight filter chips (pass/caveat) + action buttons.
-    Survivors carry no DELETE outcome by definition, so every chip is green or
-    amber; the reason strings (which carry the numbers) sit in a 'why' expander."""
-    sym = result.symbol
-    chips = "".join(
-        rs.chip(o.fid, _FUNNEL_TONE.get(o.verdict, "neutral")) for o in result.outcomes)
-    cav = (f'<div style="margin-top:4px;font-size:11px;color:{rs.TOKENS["accent"]};">'
-           f'⚠ {len(result.caveats)} caveat(s) — unverified, not confirmed clean</div>'
-           if result.caveats else "")
-    st.markdown(
-        rs.card(f'<div style="display:flex;align-items:baseline;gap:8px;">'
-                f'<span style="font-weight:700;font-size:15px;color:{rs.TOKENS["text"]};">'
-                f'{sym}</span>'
-                f'<span style="font-size:11px;color:{rs.TOKENS["good"]};">survives all 8</span>'
-                f'</div><div style="margin-top:6px;">{chips}</div>{cav}',
-                emphasis=False),
-        unsafe_allow_html=True)
-    with st.expander("why it survived"):
-        for o in result.outcomes:
-            st.markdown(f"- **{o.fid} {o.label}** — {o.reason}")
-    b1, b2, b3 = st.columns(3)
-    with b1:
-        if st.button("♥ Watchlist", key=f"df_wl_{sym}", width="stretch"):
-            db.add_watchlist_symbol(sym, "Delete Funnel survivor")
-            st.toast(f"♥ {sym} → Watchlist")
-    with b2:
-        if st.button("↗ Analyze", key=f"df_an_{sym}", width="stretch"):
-            st.session_state["current_page"] = "Stock Analyzer"
-            st.session_state["sa_symbol_override"] = sym
-            st.rerun()
-    with b3:
-        if st.button("⊕ Roster", key=f"df_ro_{sym}", width="stretch"):
-            roster = st.session_state.setdefault("sa_roster", [])
-            if sym not in roster:
-                roster.append(sym)
-            st.toast(f"⊕ {sym} → Roster ({len(roster)})")
-
-
-if current_page == "Delete Funnel":
-    st.subheader("Delete Funnel")
-    st.caption("The technofunda 8-filter **delete** sieve — each filter can only "
-               "*remove* a name; what survives is a shortlist, **not a buy list**. "
-               "Fundamentals first (growth · cash · leverage · returns · governance), "
-               "then price (>200 DMA · relative strength · accumulation). "
-               "Unvalidated as a whole — the chart legs are backtested in "
-               "`funnel_backtest.py`; passing means *investable and confirmed*, not "
-               "*buy today*.")
-
-    _fc1, _fc2 = st.columns([2, 1])
-    with _fc1:
-        _src = st.radio("Universe to sieve", ["Watchlist", "Paste symbols",
-                        "Top-volume universe"], horizontal=True, key="df_src")
-    with _fc2:
-        _strict = st.checkbox("Strict", value=True, key="df_strict",
-                              help="A filter that can't be evaluated DELETES the name "
-                                   "(burden of proof). Off = it passes with a caveat.")
-
-    _syms: list[str] = []
-    if _src == "Watchlist":
-        try:
-            _wl = db.get_watchlist()
-            _syms = [str(s).upper() for s in _wl["symbol"].tolist()] if not _wl.empty else []
-        except Exception:
-            _syms = []
-        if not _syms:
-            st.info("Your Watchlist is empty — add names on the Watchlist page, or "
-                    "pick another universe.")
-    elif _src == "Paste symbols":
-        _txt = st.text_area("Symbols (comma / space / newline separated)",
-                            key="df_paste", height=90, placeholder="TITAN, CDSL, KPITTECH")
-        _norm = (_txt or "").replace(",", " ").replace("\n", " ").replace("\t", " ")
-        _syms = [t.strip().upper() for t in _norm.split() if t.strip()]
-    else:
-        _n = st.number_input("Top-volume names", min_value=5, max_value=60, value=25,
-                             step=5, key="df_topn")
-        if st.checkbox("Load universe", key="df_load_univ"):
-            try:
-                _syms = cached_fetch_bhavcopy_universe(int(_n))
-            except Exception as _e:
-                st.error(f"Could not load the top-volume universe: {_e}")
-
-    # The two fundamental legs fan out to yfinance statements + NSE ownership per
-    # name, so a big list is slow. Cap hard and say so, rather than hang.
-    _CAP = 50
-    if len(_syms) > _CAP:
-        st.warning(f"{len(_syms)} names — sieving the first {_CAP} "
-                   f"(fundamentals + red-flags are fetched per name).")
-        _syms = _syms[:_CAP]
-
-    with st.expander("Thresholds (defaults match the strategy page)"):
-        _t = tff.Thresholds()
-        _cta, _ctb, _ctc = st.columns(3)
-        with _cta:
-            _t.min_rev_cagr_3y = st.number_input("Min rev CAGR 3Y %", value=float(_t.min_rev_cagr_3y), key="df_t_rev")
-            _t.min_profit_cagr_3y = st.number_input("Min profit CAGR 3Y %", value=float(_t.min_profit_cagr_3y), key="df_t_pro")
-        with _ctb:
-            _t.max_de = st.number_input("Max D/E", value=float(_t.max_de), step=0.1, key="df_t_de")
-            _t.min_interest_cov = st.number_input("Min interest cover ×", value=float(_t.min_interest_cov), step=0.5, key="df_t_cov")
-        with _ctc:
-            _t.min_roce = st.number_input("Min ROCE %", value=float(_t.min_roce), key="df_t_roce")
-            _t.max_base_range = st.number_input("Max base range (F8)", value=float(_t.max_base_range), step=0.01, key="df_t_base")
-
-    if st.button("Run the funnel", type="primary", disabled=not _syms, key="df_run"):
-        _bench = _funnel_bench_12m()
-        if _bench is None:
-            st.warning("Nifty benchmark unavailable — the relative-strength leg (F7) "
-                       "will delete every name under strict. Consider unchecking Strict.")
-        _prog = st.progress(0.0, text="Sieving…")
-        _ctxs = []
-        for _i, _s in enumerate(_syms):
-            _prog.progress((_i + 1) / len(_syms), text=f"{_s}  ({_i + 1}/{len(_syms)})")
-            _ctxs.append(_funnel_context(_s, _bench))
-        _prog.empty()
-        _fr = tff.run_funnel(_ctxs, thresholds=_t, strict=_strict)
-        st.session_state["df_result"] = _fr
-        st.session_state["df_result_bench"] = _bench
-
-    _fr = st.session_state.get("df_result")
-    if _fr is not None:
-        st.markdown(rs.section("Funnel drop-off"), unsafe_allow_html=True)
-        st.caption(f"**{_fr.n_in}** in → **{_fr.n_out}** survive. Each row is where "
-                   f"the universe died — a name is deleted by the *first* filter it fails.")
-        _remaining = _fr.n_in
-        _rows = []
-        for _fid, _label, _killed in _fr.dropoff:
-            _remaining -= _killed
-            _rows.append({"Filter": f"{_fid} {_label}", "Deleted here": _killed,
-                          "Left": _remaining})
-        st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
-
-        if _fr.survivors:
-            st.markdown(rs.section(f"Survivors ({len(_fr.survivors)})"),
-                        unsafe_allow_html=True)
-            _surv = [_fr.results[s] for s in _fr.survivors]
-            for _i in range(0, len(_surv), 3):
-                _cols = st.columns(3)
-                for _col, _r in zip(_cols, _surv[_i:_i + 3]):
-                    with _col:
-                        _render_funnel_survivor(_r)
-        else:
-            st.info("Nothing survived all eight filters. In a subtractive sieve that "
-                    "is a real answer — widen the universe, relax a threshold, or "
-                    "uncheck Strict if too much was deleted for missing data.")
-
-        _deleted = [(s, r) for s, r in _fr.results.items() if not r.survived]
-        if _deleted:
-            with st.expander(f"Deleted names ({len(_deleted)}) — the reject ledger"):
-                _drows = []
-                for _s, _r in _deleted:
-                    _kill = next((o for o in _r.outcomes if o.verdict == tff.DELETE), None)
-                    _drows.append({"Symbol": _s, "Deleted at": _r.deleted_at,
-                                   "Reason": _kill.reason if _kill else "—"})
-                st.dataframe(pd.DataFrame(_drows), hide_index=True,
-                             width="stretch")
-
-    # ── Backtest the price legs — the part of the claim that IS testable ───────
-    with st.expander("Backtest the price legs (F6 ∧ F7 ∧ F8)"):
-        st.caption("Does requiring all three chart footprints beat a random bar in "
-                   "the same tape — and beat any single leg? Point-in-time replay "
-                   "over the universe above. **The fundamental legs F1–F5 are not "
-                   "point-in-time testable** (yfinance serves only current "
-                   "statements), so this measures the chart half only.")
-        if not _syms:
-            st.info("Pick a universe above first.")
-        elif st.button("Run price-legs backtest", key="df_bt_run"):
-            with st.spinner(f"Replaying F6∧F7∧F8 over {len(_syms)} names…"):
-                try:
-                    _bench_df = cached_fetch_nifty50(days=1500)
-                    _res = fbt.backtest_price_funnel(
-                        _syms, lambda s: cached_fetch_ohlcv(s, days=1500), _bench_df)
-                    st.session_state["df_bt_result"] = fbt.format_funnel_backtest(_res)
-                except Exception as _e:
-                    st.session_state["df_bt_result"] = f"Backtest failed: {_e}"
-        if st.session_state.get("df_bt_result"):
-            st.code(st.session_state["df_bt_result"], language=None)
-
 
 # Hidden Treasures — small/micro-cap conviction discovery lane (B-34).
 # Tab 8 — Scanner Hub (SwingEdge-inspired pre-built pattern scanners)
@@ -7409,11 +6929,13 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
     screener_res = st.session_state.get("screener_results")
     universe_mode = st.radio(
         "Universe",
-        ["Full Market (Bhavcopy)", "Screener results", "Manual symbols"],
+        ["Full Market (Bhavcopy)", "Screener results", "Watchlist", "Index",
+         "Manual symbols"],
         key="hub_universe_mode",
         help="Full Market pulls NSE's daily bhavcopy (whole exchange) and takes "
              "the top-N most-traded symbols — not limited to the ~250-stock daily "
-             "pipeline list.",
+             "pipeline list. Watchlist scans the names already on your watchlist. "
+             "Index scans an NSE index's constituents (default NIFTY 500).",
     )
 
     universe: list[str] = []
@@ -7442,6 +6964,31 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
             st.caption(f"Universe: {len(universe)} stocks from screener")
         else:
             st.caption("No screener results yet — run the Daily Screener Pipeline first.")
+    elif universe_mode == "Watchlist":
+        _wl = db.get_watchlist()
+        if not _wl.empty:
+            universe = sorted(_wl["symbol"].dropna().unique().tolist())
+            st.caption(f"Universe: {len(universe)} watchlist names")
+        else:
+            st.info("Watchlist is empty — add names from the Stock Analyzer or Scanner Hub cards.")
+    elif universe_mode == "Index":
+        _idx = st.selectbox(
+            "Index", ["NIFTY 500", "NIFTY 50", "NIFTY Bank", "NIFTY Midcap 150",
+                      "NIFTY Smallcap 250"],
+            key="hub_index",
+            help="Constituents fetched from NSE's index CSV (cached for 1 hour).",
+        )
+        _idx_key = {"NIFTY 500": "nifty500", "NIFTY 50": "nifty50",
+                    "NIFTY Bank": "niftybank", "NIFTY Midcap 150": "niftymidcap150",
+                    "NIFTY Smallcap 250": "niftysmallcap250"}[_idx]
+        with st.spinner(f"Loading {_idx} constituents…"):
+            try:
+                universe = nu.symbols(_idx_key)
+            except Exception as exc:
+                st.error(f"Index fetch failed: {exc}")
+                universe = []
+        st.caption(f"Universe: {len(universe)} {_idx} constituents" if universe
+                   else f"No constituents loaded for {_idx}.")
     else:
         raw = st.text_area("Symbols (comma / newline)", key="hub_manual", height=80)
         universe = [s.strip().upper() for s in raw.replace(",", "\n").splitlines() if s.strip()]
@@ -7670,7 +7217,7 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
             "Register a Windows Scheduled Task that runs all scanners "
             "automatically after market close (default 16:15 IST). "
             "Requires the dashboard Python interpreter and writes results "
-            "to a dated JSON in `tools/cache/`."
+            "to a dated JSON in the cache folder (`cache_paths.CACHE_ROOT`)."
         )
         _sched_time = st.text_input(
             "Run time (HH:MM, 24h)", value="16:15", key="hub_sched_time",
@@ -8139,7 +7686,7 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
                 fno_only = st.toggle(
                     "F&O only", key="hub_fno",
                     help="Limit to NSE F&O (derivative-eligible) names "
-                         f"({len(fno_set)} in tools/cache/fno_symbols.json)",
+                         f"({len(fno_set)} in fno_symbols.json in the cache folder)",
                 ) if fno_set else False
 
                 def _keep(h: dict) -> bool:
@@ -8342,8 +7889,8 @@ def _pa_pdf_model(sym, df, bench, rating, breakdown, fund, deep,
         "growth": [
             ("Rev CAGR 3Y", _q(d.get("revenue_cagr_3y"), "%") or "-"),
             ("Profit CAGR 3Y", _q(d.get("profit_cagr_3y"), "%") or "-"),
-            ("Net margin", _q(d.get("net_margin"), "%") or "-"),
-            ("OPM", _q(d.get("opm"), "%") or "-"),
+            ("Net margin", _q(d.get("net_margin"), "%", dp=1) or "-"),
+            ("OPM", _q(d.get("opm"), "%", dp=1) or "-"),
             ("Free cash flow", _cr(d.get("fcf")) or "-"),
             ("Debtor days", _q(d.get("debtor_days"), "d", 0) or "-")]
         if d.get("available") else [],
@@ -9535,6 +9082,8 @@ if current_page == "Sector Map":
 
     # Legacy path — kept working rather than deleted: an existing screener.in
     # export is still a valid input, and `load_wide_export` reads both shapes.
+    # Nothing writes new exports any more (the page that did was removed
+    # 2026-11-29), so this only re-runs on files already on disk.
     export_files = _out.find("screener_export_*.csv")
     col_regen, col_src = st.columns([1, 3])
     with col_regen:
@@ -9545,15 +9094,15 @@ if current_page == "Sector Map":
                 "Re-run sector_rotation + sector_rotation_trail on the most recent "
                 "screener export to produce a fresh dated orbit map."
                 if export_files else
-                "No screener_export_*.csv found. Run a screener.in query in "
-                "Other Screeners → Pipeline → Sector Rotation first."
+                "No screener_export_*.csv found. Use 🛰 Rebuild from NSE "
+                "filings above instead."
             ),
         )
     with col_src:
         if export_files:
             st.caption(f"Regenerate source: `{export_files[0].name}`")
         else:
-            st.caption("No screener export found yet — run one in **Other Screeners** first.")
+            st.caption("No legacy screener export on disk — use **🛰 Rebuild from NSE filings** above.")
 
     if regen_clicked and export_files:
         try:
@@ -9581,8 +9130,7 @@ if current_page == "Sector Map":
     else:
         st.info(
             "No orbit chart found yet. "
-            "Go to **Other Screeners** → run a screener.in query → **Pipeline → Sector Rotation** "
-            "to generate it."
+            "Use **🛰 Rebuild from NSE filings** above to generate it."
         )
 
     # Saved sector rotation table — follow the selected orbit snapshot's date when possible

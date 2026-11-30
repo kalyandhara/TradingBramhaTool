@@ -27,11 +27,12 @@ import time
 from pathlib import Path
 
 import requests
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE       = Path(__file__).resolve().parent
-CACHE_DIR  = HERE / "cache"
+CACHE_DIR  = CACHE_ROOT
 CACHE_FILE = CACHE_DIR / "nse_equity_list.json"
 BSE_CACHE_FILE = CACHE_DIR / "bse_equity_list.json"
 CACHE_TTL  = 24 * 3600  # refresh NSE/BSE lists once a day

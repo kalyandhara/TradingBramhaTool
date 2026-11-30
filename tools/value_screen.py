@@ -11,8 +11,8 @@ Why this module exists
 ----------------------
 Two modules already sat on either side of this gap and neither closed it:
 
-  * ``multibagger_candidates.py`` runs almost exactly this query
-    (OPM>10, ROCE>15, D/E<1, 3Y sales growth>15) but is screener.in
+  * ``multibagger_candidates.py`` (deleted 2026-11-29) ran almost exactly this query
+    (OPM>10, ROCE>15, D/E<1, 3Y sales growth>15) but was screener.in
     **cookie-gated** — ``build_dataset(sessionid, query)``.
   * ``smallcap_discovery.py`` is free but scores **ownership only**; it carries
     no fundamentals at all.
@@ -77,7 +77,7 @@ class Thresholds:
     """Screen bounds. Parameters, deliberately — NOT the numbers off any one card.
 
     The defaults are the conventional quality-value bounds that
-    ``multibagger_candidates``' screener.in query already used (ROCE>15, OPM>10,
+    ``multibagger_candidates``' screener.in query used (ROCE>15, OPM>10,
     D/E<1), widened only where a hard cutoff would be arbitrary. Tune them at the
     call site rather than editing this class, so a run's bounds are recorded with
     its output.

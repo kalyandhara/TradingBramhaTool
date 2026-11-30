@@ -21,12 +21,13 @@ sys.path.insert(0, str(HERE))
 
 import sweep_reconcile_study as srs  # noqa: E402
 import tour_base_rates as tbr  # noqa: E402
+from cache_paths import CACHE_ROOT
 
 KEY = srs.KEY
 FAMILY = 20
 ALPHA = 0.05
-OUT = HERE / "cache" / "sweep_full_window.json"
-RATES = HERE / "cache" / "tour_base_rates.json"
+OUT = CACHE_ROOT / "sweep_full_window.json"
+RATES = CACHE_ROOT / "tour_base_rates.json"
 
 
 def label(r: dict) -> dict:

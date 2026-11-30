@@ -49,9 +49,10 @@ import numpy as np
 
 import backtest as bt
 import flag_pole as fp
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "cache" / "flag_pole_edge.json"
+OUT = CACHE_ROOT / "flag_pole_edge.json"
 
 HORIZONS = (5, 10, 20, 60)
 PRIMARY_H = 20

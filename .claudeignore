@@ -1,0 +1,12 @@
+tools/cache/**
+.claude/worktrees/**
+tools/breakout_scanner/**/node_modules/**
+**/node_modules/**
+
+__pycache__/**
+*.log
+*.csv
+*.parquet
+*.json
+
+.git/**

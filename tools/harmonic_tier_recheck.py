@@ -30,8 +30,9 @@ import numpy as np
 import backtest as bt
 import harmonic_bull_remeasure as hb   # registers the arms and the shared memo
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
-OUT = Path(__file__).resolve().parent / "cache" / "harmonic_tier_recheck.json"
+OUT = CACHE_ROOT / "harmonic_tier_recheck.json"
 B129R_P = {"avg_R": -0.176, "windows20": [0.27, -0.03, 1.22], "rule": "STAYS WEAK"}
 
 

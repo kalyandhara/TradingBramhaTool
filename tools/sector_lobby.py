@@ -43,11 +43,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 _log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-OVERRIDES_FILE = HERE / "cache" / "lobby_overrides.json"
+OVERRIDES_FILE = CACHE_ROOT / "lobby_overrides.json"
 
 #: Trading-day lookbacks for the period returns.
 BARS_1M = 21
@@ -175,7 +176,7 @@ def _cross_sector(anchor: str, res: dict, deps: dict | None) -> dict | None:
 # Trendlyne was considered and not used: it gates its pages behind bot checks,
 # and scraping around those is not something this desk should depend on.
 SCREENER = "https://www.screener.in"
-SCREENER_CACHE = HERE / "cache" / "screener_peers.json"
+SCREENER_CACHE = CACHE_ROOT / "screener_peers.json"
 SCREENER_TTL = 7 * 24 * 3600
 SCREENER_PAGES = 3                  # 50 rows a page -> at most 150 names
 _HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

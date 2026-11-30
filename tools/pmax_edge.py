@@ -66,7 +66,7 @@ draws -- and this file only scores them, through the same `renko_regime_study`
 harness as B-43/B-57/B-58/B-59r.
 
 CLI:
-    node tools/psar_overlap.js --emit tools/cache/flip_vectors.json
+    node tools/psar_overlap.js --emit <cache>/flip_vectors.json
     py -3 tools/pmax_edge.py
 """
 from __future__ import annotations
@@ -81,11 +81,12 @@ import numpy as np
 
 import renko_quality_cardinality as card
 import renko_regime_study as reg
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
 CACHE = card.CACHE
 WARMUP = card.WARMUP
-VECTORS = HERE / "cache" / "flip_vectors.json"
+VECTORS = CACHE_ROOT / "flip_vectors.json"
 
 # ── pre-registered constants. Changing one changes the study. ────────────────
 HORIZON = 20        #: trading days, entry next open

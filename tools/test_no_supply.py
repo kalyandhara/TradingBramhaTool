@@ -14,9 +14,10 @@ import pytest
 
 import scanner_templates as sc
 import simple_volume as sv
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 
 
 def _make_df(n: int = 100, *, close_start: float = 100.0,

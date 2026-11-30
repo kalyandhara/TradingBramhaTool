@@ -28,8 +28,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import simple_volume as sv
+from cache_paths import CACHE_ROOT
 
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 HORIZONS = (5, 10, 20)
 COST_BPS = 29
 ALPHA = 0.05 / len(HORIZONS)

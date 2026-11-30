@@ -48,11 +48,12 @@ from typing import Any, Callable
 import pandas as pd
 
 import fundamental_score as fscore
+from cache_paths import CACHE_ROOT
 
 _log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache"
+CACHE_DIR = CACHE_ROOT
 TAGS_FILE = CACHE_DIR / "peer_tags.json"
 CONSTITUENT_FILES = (
     CACHE_DIR / "nse_niftytotalmarket_constituents.json",   # 754 names, superset

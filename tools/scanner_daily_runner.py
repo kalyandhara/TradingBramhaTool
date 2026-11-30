@@ -20,7 +20,7 @@ Executed by the Windows Scheduled Task **TradingBramha-DailyScanner**, whose
 What it does
 ------------
 Runs the selected scanners over one universe and writes a JSON snapshot to
-``tools/cache/scanner_daily_<ts>.json``. It also publishes each scanner's hits
+``<cache>/scanner_daily_<ts>.json``. It also publishes each scanner's hits
 to the Scanner Hub cache (``scanner_run_cache``, via ``db.save_scanner_run``),
 so the Hub opens on last night's results. Until 2026-10-29 only the JSON was
 written, nothing read it, and the Hub's cache was weeks old.
@@ -74,12 +74,13 @@ import scanner_templates as sc          # noqa: E402
 # exercised by the nightly Opportunity job. Importing them keeps the two nightly
 # paths from drifting, which is the failure mode this file is a monument to.
 from opportunity_daily import _FetchRouter   # noqa: E402
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger("scanner_daily")
 
 DEFAULT_DAYS = 400
 DEFAULT_TOP_N = 300
-CACHE_DIR = HERE / "cache"
+CACHE_DIR = CACHE_ROOT
 
 
 def build_universe(mode: str, top_n: int) -> list[str]:

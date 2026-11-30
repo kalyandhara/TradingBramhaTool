@@ -49,9 +49,10 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 import fundamentals_deep as fd
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "pit_quality"
+CACHE = CACHE_ROOT / "pit_quality"
 
 #: Reused, not redefined — see the module docstring.
 LAG_DAYS = fd.ANNUAL_FILING_LAG_DAYS

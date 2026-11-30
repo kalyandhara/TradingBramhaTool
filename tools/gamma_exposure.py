@@ -86,9 +86,10 @@ import pandas as pd
 import requests
 
 import nse_oi_momentum as oim
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache" / "gex"
+CACHE_DIR = CACHE_ROOT / "gex"
 
 INDEX_OPTION = "IDO"
 DEFAULT_SYMBOLS = ("NIFTY", "BANKNIFTY")

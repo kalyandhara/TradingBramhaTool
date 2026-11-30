@@ -1,0 +1,104 @@
+{
+ "_comment": "nse_filings_feed.fetch(days=4, today=2026-11-30) normalised rows, trimmed. Real rows, no hand edits.",
+ "rows": [
+  {
+   "symbol": "KEC",
+   "company": "KEC International Limited",
+   "when": "28-Nov-2026 07:11:16",
+   "category": "Bagging/Receiving of orders/contracts",
+   "text": "KEC International wins New Orders of Rs. 1,407 crores",
+   "pdf": "https://nsearchives.nseindia.in/corporate/KEC_28112026071011_PressRelease.pdf",
+   "industry": "Transmission Towers"
+  },
+  {
+   "symbol": "E2E",
+   "company": "E2E Networks Limited",
+   "when": "28-Nov-2026 12:47:52",
+   "category": "Bagging/Receiving of orders/contracts",
+   "text": "E2E Networks Limited has informed the Exchange about Bagging/Receiving of orders/contracts",
+   "pdf": "https://nsearchives.nseindia.in/corporate/E2E_28112026124250_E2E_SEBI_Reg30_Disclosure.pdf",
+   "industry": ""
+  },
+  {
+   "symbol": "APLAPOLLO",
+   "company": "APL Apollo Tubes Limited",
+   "when": "29-Nov-2026 22:28:34",
+   "category": "General Updates",
+   "text": "APL Apollo Tubes Limited has informed the Exchange about the intimation of  Board Meeting to consider stakeholder feedback on the proposed transactions with Tata Steel Limited",
+   "pdf": "https://nsearchives.nseindia.in/corporate/APLAPOLLO_29112026222653_Board_Meeting_Notice_SE.pdf",
+   "industry": "Steel And Steel Products"
+  },
+  {
+   "symbol": "APLAPOLLO",
+   "company": "APL Apollo Tubes Limited",
+   "when": "27-Nov-2026 20:49:37",
+   "category": "Updates",
+   "text": "Kotak Mahindra Capital Company Limited has informed the Exchange regarding update on Open offer by Tata Steel Limited for acquisition of up to 7,28,06,387 fully paid -up equity shares of the company representing 26.00% of the expanded Voting share capital - Extension of time for publication of the detailed public statement.",
+   "pdf": "https://nsearchives.nseindia.in/corporate/kavasare_27112026204319_QW27112026190710_APLAPOLLO.pdf",
+   "industry": "Steel And Steel Products"
+  },
+  {
+   "symbol": "NAVA",
+   "company": "NAVA LIMITED",
+   "when": "30-Nov-2026 08:47:44",
+   "category": "General Updates",
+   "text": "NAVA LIMITED has informed the Exchange about \"Resumption of operations of 150MW power plant at Paloncha\"",
+   "pdf": "https://nsearchives.nseindia.in/corporate/NBVENTURES_30112026084616_Disclosure.pdf",
+   "industry": ""
+  },
+  {
+   "symbol": "AXISBANK",
+   "company": "Axis Bank Limited",
+   "when": "30-Nov-2026 08:43:49",
+   "category": "Analysts/Institutional Investor Meet/Con. Call Updates",
+   "text": "Axis Bank Limited has informed the Exchange about Schedule of meet",
+   "pdf": "https://nsearchives.nseindia.in/corporate/AXISBANK1_30112026084338_Schedule_of_Investor_Analyst_Meet_PresentationSigned.pdf",
+   "industry": "Banks"
+  },
+  {
+   "symbol": "PCJEWELLER",
+   "company": "PC Jeweller Limited",
+   "when": "29-Nov-2026 22:54:11",
+   "category": "Copy of Newspaper Publication",
+   "text": "PC Jeweller Limited has informed the Exchange about Copy of Newspaper Publication",
+   "pdf": "https://nsearchives.nseindia.in/corporate/PCJEWELLER_29112026225357_NewspaperPublications.pdf",
+   "industry": "Gems Jewellery And Watches"
+  },
+  {
+   "symbol": "TENNIND",
+   "company": "Tenneco Clean Air India Limited",
+   "when": "29-Nov-2026 22:47:44",
+   "category": "Analysts/Institutional Investor Meet/Con. Call Updates",
+   "text": "Tenneco Clean Air India Limited has informed the Exchange about Schedule of meet",
+   "pdf": "https://nsearchives.nseindia.in/corporate/TENNECO_29112026224723_Schedule_of_InvestorMeet.pdf",
+   "industry": ""
+  },
+  {
+   "symbol": "BEML",
+   "company": "BEML Limited",
+   "when": "30-Nov-2026 10:22:49",
+   "category": "Bagging/Receiving of orders/contracts",
+   "text": "BEML Limited has informed the Exchange about Bagging/Receiving of orders/contracts",
+   "pdf": "https://nsearchives.nseindia.in/corporate/BEML_30112026102214_order30112026.pdf",
+   "industry": "Engineering"
+  },
+  {
+   "symbol": "KELLTONTEC",
+   "company": "Kellton Tech Solutions Limited",
+   "when": "30-Nov-2026 10:15:38",
+   "category": "Press Release",
+   "text": "Kellton Tech Solutions Limited has informed the Exchange regarding a press release dated November 30, 2026, titled \"Kellton Tech Solutions Limited has informed the Exchange regarding a press release dated November 18, 2026, titled Kellton Secures Multi-Year, Multi-Million-Dollar Contract with Fortune 500 Healthcare Company\".",
+   "pdf": "https://nsearchives.nseindia.in/corporate/KELLTONTEC_30112026101229_2611_Press_Release.pdf",
+   "industry": ""
+  },
+  {
+   "symbol": "DEEDEV",
+   "company": "DEE Development Engineers Limited",
+   "when": "30-Nov-2026 09:56:43",
+   "category": "Bagging/Receiving of orders/contracts",
+   "text": "DEE Development Engineers Limited has informed the Exchange about Bagging/Receiving of orders/contracts for supply of Heat Recovery Steam Generator (HRSG) piping worth aggregating USD 3,330,000 (approx. INR 30 Crores)",
+   "pdf": "https://nsearchives.nseindia.in/corporate/DDEL_30112026095632_BSENSEDisclosure.pdf",
+   "industry": ""
+  }
+ ]
+}

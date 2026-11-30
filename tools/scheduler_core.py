@@ -265,6 +265,21 @@ JOBS: dict[str, JobSpec] = {
         # calendar weekday as the NSE session it reads.
         default_time="08:00",
     ),
+    "preopen_daily": JobSpec(
+        id="preopen_daily",
+        label="Pre-Open Gaps (capture + reasons)",
+        desc="Saves NSE's 09:00–09:08 auction into preopen.db, adjusts ex-date gaps, "
+             "attaches filed / deal / sector-cluster reasons, and back-fills day outcomes "
+             "from the bhavcopy. NSE serves only the latest auction — a missed day is "
+             "lost. ~1 min (first run ~3 min: 20 sessions of turnover history).",
+        task_name="TradingBramha-PreopenDaily",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "preopen_job.py"}"',
+        # 10:00 local (US Eastern) = 20:30 IST winter / 19:30 IST summer: after the
+        # close and the bhavcopy, same weekday as the IST session; NSE still serves
+        # that morning's 09:08 auction snapshot then.
+        default_time="10:00",
+    ),
     "daily_digest": JobSpec(
         id="daily_digest",
         label="Daily Digest Email",
@@ -277,6 +292,37 @@ JOBS: dict[str, JobSpec] = {
         command=f'"{PYTHON_EXE}" "{HERE / "daily_digest_email.py"}"',
         # After rec_audit (17:30), the last job that writes something it reads.
         default_time="17:45",
+    ),
+    "backup": JobSpec(
+        id="backup",
+        label="Backup (DBs + keep-forever cache)",
+        desc="Copies every tools/*.db with SQLite's online backup (consistent "
+             "mid-write), blanks the stored screener session and Gmail app "
+             "password in the copy, zips it to TradingBramha-backup\\db (7 daily, "
+             "4 weekly, 6 monthly), and mirrors the keep-forever cache to "
+             "TradingBramha-backup\\cache. Policy: DATA_RETENTION_POLICY.md. ~1 min.",
+        task_name="TradingBramha-Backup",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "backup.py"}"',
+        # After rec_rescore (17:45, ~15 min), the last job that writes a DB.
+        default_time="18:15",
+        days="MON,TUE,WED,THU,FRI,SAT,SUN",
+    ),
+    "retention": JobSpec(
+        id="retention",
+        label="Data Retention (weekly)",
+        desc="Applies DATA_RETENTION_POLICY.md: ages out re-fetchable cache files, "
+             "gzips scanner snapshots after 14 days, trims job_runs / fetch_log / "
+             "alert feeds and oversized logs, clears the screener profile's render "
+             "cache. Removed files and rows go to retention_trash for 14 days. "
+             "Ledgers and study output are never touched. "
+             "`py -3 tools/retention.py` (no --apply) is the dry run.",
+        task_name="TradingBramha-Retention",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "retention.py"}" --apply',
+        # Sunday, after that night's backup (18:15).
+        default_time="18:45",
+        days="SUN",
     ),
     # batch_screener (scanner_batch_runner.py, added 2026-10-12) was listed here
     # as "replacing" daily_scanner but was never registered and never ran, while

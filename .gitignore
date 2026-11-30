@@ -83,3 +83,6 @@ tools/logs/.health_check_test
 
 # B-158: rule files are pre-registrations, keep them in git
 !tools/rules/*.json
+
+# Superpowers brainstorm companion: local server state and auth token
+.superpowers/

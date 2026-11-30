@@ -8,8 +8,9 @@ import pytest
 
 import plan_odds_labels as pol
 import scanner_templates as st
+from cache_paths import CACHE_ROOT
 
-RESULT = Path(__file__).resolve().parent / "cache" / "plan_baseline_robust_study.json"
+RESULT = CACHE_ROOT / "plan_baseline_robust_study.json"
 
 #: Stop-geometry audits after B-183c (wiki log, 2026-11-19). The stored file is the
 #: B-183c run; these re-measurements on fresh panels supersede it for named scanners.
@@ -39,7 +40,7 @@ def test_unlabelled_scanners_get_nothing():
 
 def test_labels_match_the_preregistered_rule_on_the_stored_result():
     if not RESULT.exists():
-        pytest.skip("B-183c result not on this machine (tools/cache is ignored)")
+        pytest.skip("B-183c result not on this machine (the cache is local-only)")
     res = json.loads(RESULT.read_text(encoding="utf-8"))
     assert res["placebo_failed"] is False
     assert abs(res["placebo_gate"]["mean_d"]) <= 0.05

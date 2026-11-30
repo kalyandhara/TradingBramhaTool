@@ -59,13 +59,14 @@ import backtest as bt
 import screener_pipeline as sp
 import nse_universe as _nu
 from target_anchors import tag_target, AnchorTag
+from cache_paths import CACHE_ROOT
 
 SETUPS: tuple[str, ...] = ("Falling Wedge", "Harmonic Reversal (XABCD)")
 N_SYMBOLS = 300
 DAYS = 1500
 TOLERANCE = 0.010
 MIN_PLANS_PER_TAG = 30
-OUT = Path("cache/anchor_study.json")
+OUT = CACHE_ROOT / "anchor_study.json"
 
 
 # ---------------------------------------------------------------------------

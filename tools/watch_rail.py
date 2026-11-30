@@ -35,11 +35,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
-CLOSES_PATH: Path = Path(__file__).resolve().parent / "cache" / "last_close.json"
-SPARKS_PATH: Path = Path(__file__).resolve().parent / "cache" / "rail_sparks.json"
+CLOSES_PATH: Path = CACHE_ROOT / "last_close.json"
+SPARKS_PATH: Path = CACHE_ROOT / "rail_sparks.json"
 WATCHLIST_KEY: str = "__watchlist__"
 LIST_PREFIX: str = "__list__:"
 

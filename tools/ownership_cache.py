@@ -52,12 +52,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import nse_shareholding_fetch as nsf
 import nse_universe as nseu
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
 BASE_DIR = HERE.parent
-CACHE_DIR = HERE / "cache" / "ownership"
+CACHE_DIR = CACHE_ROOT / "ownership"
 
 #: Seconds between network calls. `nse_shareholding_fetch` uses the same pacing;
 #: NSE starts refusing well before this becomes a throughput problem.

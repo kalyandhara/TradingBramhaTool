@@ -19,13 +19,14 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 import gmm_regime as gm
+from cache_paths import CACHE_ROOT
 
 H = 20
 BLOCK = 60
 DRAWS = 2000
 SEED = 174
 VERDICT_BARS = 400        # classify_regime reads at most ~273 trailing bars
-OUT = Path(__file__).resolve().parent / "cache" / "gmm_regime_study.json"
+OUT = CACHE_ROOT / "gmm_regime_study.json"
 
 
 def load_close() -> pd.Series:

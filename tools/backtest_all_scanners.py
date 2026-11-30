@@ -20,6 +20,7 @@ from backtest import (
     walk_forward_scanner, format_walk_forward,
     backtest_scanner, format_report,
 )
+from cache_paths import CACHE_ROOT
 
 
 SKIP = {
@@ -27,7 +28,7 @@ SKIP = {
 }
 
 N_WINDOWS = 3
-OUT_DIR = os.path.join(os.path.dirname(__file__), "cache", "b19_verdicts")
+OUT_DIR = str(CACHE_ROOT / "b19_verdicts")
 
 
 def _fetch_and_cache(symbols: list[str], days: int = 1500) -> dict:

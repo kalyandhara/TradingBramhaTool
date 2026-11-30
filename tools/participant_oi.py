@@ -25,9 +25,10 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import requests
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "participant_oi"
+CACHE = CACHE_ROOT / "participant_oi"
 URL = "https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{d:%d%m%Y}.csv"
 #: Same browser-like headers the desk already uses for nsearchives.
 from nse_oi_momentum import NSE_HEADERS  # noqa: E402

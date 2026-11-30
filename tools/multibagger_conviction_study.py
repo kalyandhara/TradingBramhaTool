@@ -65,10 +65,11 @@ import os
 from pathlib import Path
 
 import numpy as np
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OWN = HERE / "cache" / "ownership"
-BARS = HERE / "cache" / "multibagger_bars"
+OWN = CACHE_ROOT / "ownership"
+BARS = CACHE_ROOT / "multibagger_bars"
 
 CR = 1e7
 MCAP_MAX_CR = 20_000.0

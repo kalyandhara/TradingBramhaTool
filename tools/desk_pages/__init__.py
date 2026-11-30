@@ -57,12 +57,15 @@ import importlib
 
 #: page label (exactly as the nav writes it) -> module name in this package.
 PAGES: dict[str, str] = {
+    "Alerts": "alerts",
     "Astro Timing": "astro_timing",
     "Telegram Signals": "telegram_signals",
     "SVP Structure": "svp_structure",
     "Scheduler Hub": "scheduler_hub",
-    "Other Screeners": "other_screeners",
+    "Screener": "screener",
     "Pipeline Log": "pipeline_log",
+    "Portfolio": "portfolio",
+    "Delete Funnel": "delete_funnel",
     "High-Growth Screener": "high_growth_screener",
     "Sector wise Navigation": "sector_lobby",
     "Glossary": "glossary",
@@ -152,6 +155,15 @@ def home_scanner_thumb(hits: list, scanner_name: str) -> None:
     except Exception:
         import logging
         logging.getLogger(__name__).exception("scanner thumb failed")
+
+
+def home_preopen_gaps() -> None:
+    """Home → What moved today: the Pre-Open Gaps card (reads preopen.db only)."""
+    try:
+        importlib.import_module(f"{__name__}.pre_open_gaps").render()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("pre-open gaps card failed")
 
 
 def home_oi_thumb(recs: list, trade_date) -> None:

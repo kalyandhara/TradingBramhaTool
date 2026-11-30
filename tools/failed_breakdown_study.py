@@ -33,13 +33,14 @@ import pandas as pd
 
 import crt_edge_study as ce
 import crt_sweep_overlap as ov
+from cache_paths import CACHE_ROOT
 
 HORIZONS = (10, 20, 60)
 PRIMARY = 20
 ALPHA = 0.025                      # per decision arm (two arms)
 MIN_SYMBOLS = 30
 MIN_EVENTS = {"ALL": 300, "POOL": 100}
-OUT = Path(__file__).resolve().parent / "cache" / "failed_breakdown_study.json"
+OUT = CACHE_ROOT / "failed_breakdown_study.json"
 
 
 def _ret_fn(df: pd.DataFrame, cost):

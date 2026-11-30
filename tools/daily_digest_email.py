@@ -41,6 +41,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import portfolio_db as db
+from cache_paths import CACHE_ROOT
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -135,7 +136,7 @@ def _latest_run_date(on_or_before: str) -> str:
         return on_or_before
 
 
-ALERT_DIR = Path(__file__).resolve().parent / "cache" / "alerts"
+ALERT_DIR = CACHE_ROOT / "alerts"
 
 
 def _collect_recent_jsonl(name: str, hours: int = 24) -> list[dict]:

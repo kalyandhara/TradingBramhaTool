@@ -6,6 +6,9 @@ dashboard_app re-imports every name, so callers are unchanged.
 """
 from __future__ import annotations
 
+import statistics as _stats
+from datetime import date, timedelta
+
 import fundamentals_deep as fdeep
 import horizon_geometry as hgeo
 import nse_shareholding_fetch as nse
@@ -16,6 +19,7 @@ import report_style as rs
 import scanner_templates as sc
 import streamlit as st
 import fundamental_score as fscore
+import fundamental_panel as fpan
 import peer_comparison as pcmp
 
 
@@ -38,6 +42,51 @@ def _q(v: float | None, suffix: str = "", dp: int = 2) -> str | None:
     return None if v is None else f"{v:,.{dp}f}{suffix}"
 
 
+def _freshness_line(statements_as_of: str | None) -> str | None:
+    """B-200 — source attribution + missing-quarter staleness flag.
+
+    Statements come from yfinance (Yahoo). The latest annual period yfinance
+    returns is the most recent completed fiscal year; if it is older than ~15
+    months the current-quarter statements are missing — flag it instead of
+    printing a stale date as if it were fresh.
+
+    Returns a short suffix like " · missing Q2FY27" or None when fresh enough,
+    plus appends the source token "· Yahoo".
+    """
+    if not statements_as_of:
+        return None
+    today = date.today()
+    try:
+        d = date.fromisoformat(str(statements_as_of)[:10])
+    except ValueError:
+        return None
+    age_months = (today.year - d.year) * 12 + (today.month - d.month)
+    if age_months > 15:
+        # Indian fiscal years end 31-Mar; the most recent completed FY's
+        # period-end is what yfinance labels "latest annual". Flag staleness.
+        return f" · {d.strftime('%b %Y')} stale (>15 months)"
+    return None
+
+
+def _median_pe_history(deep: dict | None, closes: pd.Series | pd.DataFrame | None,
+                       years: int = 3) -> float | None:
+    """Median year-end PE over the last `years` annual periods.
+
+    Each annual period's PE = that year-end's close ÷ that year's EPS — exactly
+    the quantity `fundamental_panel.pe_at_year_ends` computes. The median over
+    the last 3/5/10 periods is the desk's own-history valuation lens (B-196).
+    Returns None when fewer than `years` priceable years exist, so a short
+    history renders DATA N/A rather than a median over whatever is there.
+    """
+    if deep is None or closes is None:
+        return None
+    close = closes["close"] if isinstance(closes, pd.DataFrame) else closes
+    band = fpan.pe_at_year_ends(deep.get("annual") or [], close)
+    if len(band) < years:
+        return None
+    pes = [b["pe"] for b in band[:years]]
+    return round(_stats.median(pes), 1)
+
 def render_fundamental_header(symbol: str, df: pd.DataFrame,
                               fundamentals: dict, deep: dict) -> None:
     """FR-1 — sticky identity header + the 9-metric strip, plus the growth and
@@ -52,6 +101,7 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
     """
     f, d = fundamentals or {}, deep or {}
     cur = d.get("currency") or "INR"
+    stmt_as_of = d.get("as_of") or "—"
 
     price = float(df["close"].iloc[-1])
     prev = float(df["close"].iloc[-2]) if len(df) > 1 else price
@@ -103,7 +153,9 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
           </div>
           <div style="margin-top:7px;">{''.join(chips)}</div>
           <div class="tb-micro" style="margin-top:2px;">
-            PRICE AS OF {as_of} · STATEMENTS AS OF {d.get('as_of') or '—'}</div>
+            PRICE AS OF {as_of} · STATEMENTS AS OF {d.get('as_of') or '—'}
+            {_freshness_line(d.get('as_of')) or ''} · Yahoo
+          </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -120,23 +172,42 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
     else:
         hi = lo = None
     cells = [
-        rs.stat_card("P / E", _q(f.get("pe"), "×")),
-        rs.stat_card("P / B", _q(f.get("pb"), "×")),
+        rs.stat_card("P / E", _q(f.get("pe"), "×"),
+                     formula=f"P/E = price ÷ TTM EPS · inputs: price (Yahoo close), EPS TTM (yfinance trailingEps) · source: yfinance info · as of {stmt_as_of}"),
+        rs.stat_card("P / B", _q(f.get("pb"), "×"),
+                     formula=f"P/B = price ÷ book value per share · inputs: price (Yahoo close), book value (yfinance bookValue) · source: yfinance info · as of {stmt_as_of}"),
         # yfinance reports debtToEquity as a percentage (50 = 0.50×).
         rs.stat_card("D / E", None if d2e is None else f"{d2e/100:,.2f}×",
+                     formula=f"D/E = total debt ÷ equity · inputs: balance sheet · source: yfinance info · as of {stmt_as_of}",
                      tone=("good" if (d2e is not None and d2e < 50)
                            else "risk" if (d2e is not None and d2e > 100) else "neutral")),
         rs.stat_card("ROE", _q(roe, "%"),
+                     formula=f"ROE = net income ÷ equity · inputs: annual income statement + balance sheet · source: yfinance statements · as of {stmt_as_of}",
                      tone="good" if (roe is not None and roe >= 15) else "neutral"),
         rs.stat_card("ROCE", _q(roce, "%"),
+                     formula=f"ROCE = EBIT ÷ (equity + debt) · inputs: annual income statement + balance sheet · source: yfinance statements · as of {stmt_as_of}",
                      sub=None if d.get("roce_prev") is None else f"prev {d['roce_prev']:.1f}%",
                      tone="good" if (roce is not None and roce >= 15) else "neutral"),
         rs.stat_card("EPS TTM", _q(f.get("eps_ttm") if f.get("eps_ttm") is not None
-                                   else d.get("eps_ttm"))),
-        rs.stat_card("DIV YIELD", _q(f.get("dividend_yield"), "%")),
-        rs.stat_card("MKT CAP", _cr(mcap, cur)),
+                                   else d.get("eps_ttm")),
+                     formula=f"EPS TTM = trailing 12-month EPS · input: yfinance trailingEps · source: yfinance info · as of {stmt_as_of}"),
+        rs.stat_card("DIV YIELD", _q(f.get("dividend_yield"), "%"),
+                     formula=f"Div yield = dividend ÷ price · input: yfinance dividendYield · source: yfinance info · as of {stmt_as_of}"),
+        rs.stat_card("MKT CAP", _cr(mcap, cur),
+                     formula=f"Mkt cap = shares × price · input: yfinance marketCap · source: yfinance info · as of {as_of}"),
         rs.stat_card("52W RANGE",
-                     None if (hi is None or lo is None) else f"{lo:,.0f}–{hi:,.0f}"),
+                     None if (hi is None or lo is None) else f"{lo:,.0f}–{hi:,.0f}",
+                     formula=f"52W range = lowest ÷ highest close · input: price frame last 252 bars · source: yfinance price bars · as of {as_of}"),
+        # B-196 — own-history valuation: median year-end PE over the last 3/5/10
+        # annual periods, from `fundamental_panel.pe_at_year_ends` (price ÷ that
+        # year's EPS). Fewer than `years` priceable years → DATA N/A, not a
+        # median over a short history. Neutral tone: band-scoring is FR-2's job.
+        rs.stat_card("P/E med 3Y",
+                     _q(_median_pe_history(d, closes=df, years=3), "×"),
+                     formula=f"P/E med 3Y = median(year-end price ÷ that year's EPS) · inputs: annual statements + price frame · source: yfinance statements + price bars · as of {stmt_as_of}"),
+        rs.stat_card("P/E med 5Y",
+                     _q(_median_pe_history(d, closes=df, years=5), "×"),
+                     formula=f"P/E med 5Y = median(year-end price ÷ that year's EPS) · inputs: annual statements + price frame · source: yfinance statements + price bars · as of {stmt_as_of}"),
     ]
     st.markdown(rs.section("Valuation & Quality"), unsafe_allow_html=True)
     # Both rows on a 5-column grid: the second row holds 4 cards and simply
@@ -148,17 +219,22 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
     if d.get("available"):
         g = [
             rs.stat_card("REV CAGR 3Y", _q(d.get("revenue_cagr_3y"), "%"),
-                         sub=_q(d.get("revenue_cagr_5y"), "% (5Y)") or "5Y n/a"),
+                         sub=_q(d.get("revenue_cagr_5y"), "% (5Y)") or "5Y n/a",
+                         formula=f"Rev CAGR 3Y = (latest ÷ year-ago revenue)^(1/3) − 1 · inputs: annual income statement · source: yfinance statements · as of {stmt_as_of}"),
             rs.stat_card("PROFIT CAGR 3Y", _q(d.get("profit_cagr_3y"), "%"),
-                         sub=_q(d.get("profit_cagr_5y"), "% (5Y)") or "5Y n/a"),
-            rs.stat_card("NET MARGIN", _q(d.get("net_margin"), "%"),
-                         sub=_q(d.get("opm"), "% OPM")),
+                         sub=_q(d.get("profit_cagr_5y"), "% (5Y)") or "5Y n/a",
+                         formula=f"Profit CAGR 3Y = (latest ÷ year-ago profit)^(1/3) − 1 · inputs: annual income statement · source: yfinance statements · as of {stmt_as_of}"),
+            rs.stat_card("NET MARGIN", _q(d.get("net_margin"), "%", dp=1),
+                         sub=_q(d.get("opm"), "% OPM", dp=1),
+                         formula=f"Net margin = net income ÷ revenue · inputs: annual income statement · source: yfinance statements · as of {stmt_as_of}"),
             rs.stat_card("FREE CASH FLOW", _cr(d.get("fcf"), cur),
                          sub=(f"{d['fcf_negative_streak']}y negative streak"
                               if d.get("fcf_negative_streak") else None),
-                         tone="risk" if d.get("fcf_negative_streak") else "neutral"),
+                         tone="risk" if d.get("fcf_negative_streak") else "neutral",
+                         formula=f"FCF = OCF − capex · inputs: cash-flow statement · source: yfinance statements · as of {stmt_as_of}"),
             rs.stat_card("DEBTOR DAYS", _q(d.get("debtor_days"), "d", 0),
-                         sub=_q(d.get("wc_days"), "d working cap", 0)),
+                         sub=_q(d.get("wc_days"), "d working cap", 0),
+                         formula=f"Debtor days = receivables ÷ revenue × 365 · inputs: balance sheet + income statement · source: yfinance statements · as of {stmt_as_of}"),
         ]
         st.markdown(rs.section("Growth & Quality — from financial statements"),
                     unsafe_allow_html=True)
@@ -466,6 +542,26 @@ def render_red_flags(res: dict) -> None:
                 f'style="color:{_link_col};text-decoration:none;">{t}</a>' for t, u in _lk)
             links_html = (f'<div class="tb-micro" style="margin-top:3px;">'
                           f'Verify manually: {anchors}</div>')
+
+        # B-191 — flag lifecycle chips: "new this quarter", "cleared in Q1",
+        # "worsening / improving / stable", duration in quarters.
+        _life = f.get("first_seen")
+        _dur = f.get("duration_q")
+        _mom = f.get("momentum")
+        _resolved = f.get("resolved")
+        life_chips = ""
+        if _resolved:
+            life_chips += (f'<span class="tb-chip" style="background:#e7f3e7;'
+                           f'color:#2e7d32;border:1px solid #2e7d3233;">CLEARED · '
+                           f'{_dur}q</span> ')
+        elif _mom and _mom != "stable":
+            life_chips += (f'<span class="tb-chip" style="background:#fff4e6;'
+                           f'color:#b26a00;border:1px solid #b26a0033;">'
+                           f'{"WORSENING" if _mom == "worsening" else "IMPROVING"}</span> ')
+        elif _life:
+            life_chips += (f'<span class="tb-chip" style="background:#e8eaf6;'
+                           f'color:#3f51b5;border:1px solid #3f51b533;">'
+                           f'flagged {_dur or 0}q ago</span> ')
         rows.append(
             f'<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;'
             f'border-top:1px solid {rs.TOKENS["border"]};">'
@@ -476,7 +572,7 @@ def render_red_flags(res: dict) -> None:
             f'<b style="font-size:12.5px;color:{rs.TOKENS["text"]};">{f["label"]}</b>'
             f'<span class="tb-micro" style="margin-left:7px;">{sev} · {f["source"]}</span>'
             f'<div style="font-size:12px;color:{rs.TOKENS["text_body"]};line-height:1.45;">'
-            f'{f["detail"]}</div>{links_html}</div></div>'
+            f'{f["detail"]}</div>{life_chips}{links_html}</div></div>'
         )
     st.markdown("".join(rows), unsafe_allow_html=True)
 
@@ -548,6 +644,7 @@ def render_fundamental_history(deep: dict) -> None:
                 None if eps is None else f"{eps:,.2f}",
                 sub=" · ".join(b for b in sub_bits if b),
                 tone=card_tone,
+                formula=f"Quarterly EPS for {q['period']} · input: quarterly income statement · source: yfinance quarterly statements · as of {q['period']}",
             )
             flags = ""
             if is_best:
@@ -963,6 +1060,71 @@ def render_fundamental_signals(score: dict) -> None:
     )
 
 
+def render_business_direction_panel(symbol: str, assessment: dict) -> None:
+    """Direction panel: where the business is heading, never a BUY/SELL signal.
+
+    Mirrors `render_fundamental_signals` visual language: direction-word chip,
+    coverage dial, one donut per axis, and an explicit "context, not a signal"
+    caption. Accepts the dict returned by `business_direction.assess()` — axes
+    keyed by trajectory / valuation_vs_history / earnings_quality /
+    capital_allocation, each `{score, verdict, drivers, missing, n_used, n_possible}`.
+    """
+    axes = assessment.get("axes") or {}
+    cov = assessment.get("coverage") or {}
+    word = assessment.get("direction_word")
+    score = assessment.get("direction_score")
+
+    st.markdown(rs.section("Business direction"), unsafe_allow_html=True)
+
+    # ── Direction word chip + coverage dial ──
+    tone = "absent" if word is None else (
+        "good" if word == "IMPROVING" else ("risk" if word == "DETERIORATING" else "warn"))
+    have, total = cov.get("have", 0), cov.get("total", 0)
+    dial = rs.donut(f"{have}/{total}" if total else None, "Scored inputs",
+                    pct=(have / total * 100) if total else None,
+                    tone="good" if (total and have / total >= 0.8) else "warn")
+    st.markdown(
+        rs.card(
+            f'<div style="display:flex;align-items:center;gap:18px;">'
+            f'  <div style="flex:1;">'
+            f'    {rs.chip("Direction", tone, word or rs.NA)} '
+            f'    <div style="font-size:12px;color:{rs.TOKENS["text_body"]};margin-top:6px;">'
+            f'      Where the business is heading — trajectory, valuation vs its own '
+            f'      history, earnings quality, capital allocation. Context, not a signal: '
+            f'      no BUY/SELL, no master /100.</div>'
+            f'  </div>{dial}</div>',
+            unsafe_allow_html=True,
+        ),
+        unsafe_allow_html=True,
+    )
+
+    # ── Four axis donuts ──
+    cells = []
+    for name in ("trajectory", "valuation_vs_history", "earnings_quality", "capital_allocation"):
+        a = axes.get(name) or {}
+        s = a.get("score")
+        cells.append(
+            f'<div style="flex:1;min-width:120px;">'
+            f'{rs.donut(None if s is None else str(s), a.get("label", name.title()), a.get("verdict"), pct=s, tone=_axis_tone(s))}'
+            f'<div style="font-size:9.5px;color:{rs.TOKENS["text_muted"]};'
+            f'text-align:center;margin-top:2px;line-height:1.35;">'
+            f'{a.get("drivers") or "no inputs available"}</div></div>'
+        )
+    st.markdown(
+        f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 6px 0;">'
+        f'{"".join(cells)}</div>',
+        unsafe_allow_html=True,
+    )
+
+    # ── Missing-inputs line, coverage-honest ──
+    missing = cov.get("missing") or []
+    if missing:
+        st.caption(
+            f"Unscored inputs ({len(missing)}): {', '.join(missing)} — "
+            "missing is scored as None, never a neutral 50."
+        )
+
+
 def _peer_head_to_head(anchor: str, other: str, df, with_technicals: bool) -> None:
     """Two names, axis by axis, with the gap stated in the direction that matters.
 
@@ -1116,14 +1278,18 @@ def render_context_ladder(symbol: str, df: "pd.DataFrame", nifty_df) -> None:
         if r["missing"]:
             sub = ("no index for this sector" if not ticker
                    else "index frame not in the snapshot")
-            tiles.append(rs.stat_card(f'{r["rung"]} · {r["label"]}', None, sub))
+            tiles.append(rs.stat_card(f'{r["rung"]} · {r["label"]}', None, sub,
+                                      formula=f"Context ladder rung {r['rung']} · label {r['label']} · source: sector_index_data snapshot · no fetch"))
             continue
         d1 = "—" if r["d1"] is None else f'{r["d1"]:+.1f} %'
         m1 = "—" if r["m1"] is None else f'{r["m1"]:+.1f} %'
         tiles.append(rs.stat_card(f'{r["rung"]} · {r["label"]}', r["trend"] or "—",
-                                  f"1D {d1} · 1M {m1}", tone.get(r["trend"], "neutral")))
+                                  f"1D {d1} · 1M {m1}",
+                                  tone.get(r["trend"], "neutral"),
+                                  formula=f"Context ladder rung {r['rung']} · label {r['label']} · trend = Up/Down/Mixed · 1D/1M moves vs sector index · source: price frame + sector_index_data snapshot · as of current session"))
     if not label:
-        tiles.append(rs.stat_card("Sector", None, "not in NIFTY 500 — sector unknown"))
+        tiles.append(rs.stat_card("Sector", None, "not in NIFTY 500 — sector unknown",
+                                  formula="Sector = NIFTY 500 industry lookup · source: nse_universe industry_map(nifty500) · descriptive context"))
     st.markdown(rs.section("Context ladder"), unsafe_allow_html=True)
     st.markdown('<div style="display:flex;flex-wrap:wrap;gap:8px;">'
                 + "".join(tiles) + "</div>", unsafe_allow_html=True)

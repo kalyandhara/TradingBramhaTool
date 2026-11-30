@@ -50,11 +50,12 @@ from pathlib import Path
 from typing import Any
 
 import nse_shareholding_fetch as nsf
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE      = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache" / "concalls"
+CACHE_DIR = CACHE_ROOT / "concalls"
 #: Announcements land continuously and a results-day transcript is the whole
 #: point of the feature, so this cache is deliberately short — unlike the
 #: ownership cache, whose filings are immutable once filed.

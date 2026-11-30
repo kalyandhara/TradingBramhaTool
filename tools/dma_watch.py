@@ -33,11 +33,12 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-ALERT_DIR = HERE / "cache" / "alerts"
+ALERT_DIR = CACHE_ROOT / "alerts"
 SEEN_PATH = ALERT_DIR / "dma_seen.json"
 FEED_PATH = ALERT_DIR / "alerts.jsonl"
 SEEN_KEEP = 2000

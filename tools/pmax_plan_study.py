@@ -80,7 +80,7 @@ and the missing half is the one the reader is looking at.
                   Written down so a good number cannot be promoted afterwards.
 
 CLI:
-  node tools/pmax_bands_emit.js tools/cache/pmax_bands.json
+  node tools/pmax_bands_emit.js <cache>/pmax_bands.json
   py -3 tools/pmax_plan_study.py
   py -3 tools/pmax_plan_study.py --limit 20          # smoke test
 """
@@ -91,10 +91,11 @@ import json
 from pathlib import Path
 
 import numpy as np
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "cardinality"
-BANDS = HERE / "cache" / "pmax_bands.json"
+CACHE = CACHE_ROOT / "cardinality"
+BANDS = CACHE_ROOT / "pmax_bands.json"
 
 WARMUP = 60          # B-65's, unchanged
 HORIZON = 20         # arm C's exit, B-65's measured horizon

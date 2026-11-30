@@ -26,6 +26,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { CACHE_ROOT } = require('./cache_paths');
 const { execFileSync } = require('child_process');
 
 global.window = global;
@@ -250,7 +251,7 @@ async function main() {
   const cfg = loadJSON(cfgPath, null);
   if (!cfg) { console.error(`no config at ${cfgPath}`); process.exit(1); }
 
-  const dir = path.join(__dirname, 'cache', 'alerts');
+  const dir = path.join(CACHE_ROOT, 'alerts');
   fs.mkdirSync(dir, { recursive: true });
   const statePath = path.join(dir, 'alert_state.json');
   const feedPath = path.join(dir, 'alerts.jsonl');

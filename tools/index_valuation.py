@@ -16,8 +16,9 @@ import csv
 import datetime as dt
 from pathlib import Path
 from typing import Any
+from cache_paths import CACHE_ROOT
 
-CACHE = Path(__file__).resolve().parent / "cache" / "nse_indices"
+CACHE = CACHE_ROOT / "nse_indices"
 
 
 def _f(v: Any) -> float | None:

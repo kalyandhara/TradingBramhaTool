@@ -23,9 +23,10 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "cardinality_deep"
+CACHE = CACHE_ROOT / "cardinality_deep"
 WARMUP = 60
 MIN_EVENTS = 200
 BAND = (0.618, 0.786)

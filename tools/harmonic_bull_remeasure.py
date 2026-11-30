@@ -70,6 +70,7 @@ import numpy as np
 
 import backtest as bt
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 BASE = "Harmonic Reversal (XABCD)"
 ARMS = {"P": BASE, "PX": "_B129r XABCD only", "PA": "_B129r AB=CD only"}
@@ -80,7 +81,7 @@ H = 20
 MIN_SIGNALS, MIN_SYMBOLS = 150, 30
 R0_N, R0_EDGE = 116, 1.07
 R0_N_TOL, R0_EDGE_TOL = 0.15, 0.30
-OUT = Path(__file__).resolve().parent / "cache" / "harmonic_bull_remeasure.json"
+OUT = CACHE_ROOT / "harmonic_bull_remeasure.json"
 
 _base_fn = sc.SCANNERS[BASE]["fn"]
 _memo: dict = {}

@@ -29,12 +29,13 @@ import pandas as pd
 
 import crt_edge_study as ce
 import crt_sweep_overlap as ov
+from cache_paths import CACHE_ROOT
 
 HORIZONS = (10, 20, 60)
 PRIMARY = 20
 ALPHA = 0.025
 MIN_SYMBOLS, MIN_EVENTS = 30, 100
-OUT = Path(__file__).resolve().parent / "cache" / "bull_trap_study.json"
+OUT = CACHE_ROOT / "bull_trap_study.json"
 
 
 def events_with_edges(df: pd.DataFrame, start: int, cost) -> list[dict]:

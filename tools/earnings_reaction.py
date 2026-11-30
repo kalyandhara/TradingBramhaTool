@@ -58,6 +58,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import earnings_calendar as ec
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger("earnings_reaction")
 
@@ -381,7 +382,7 @@ def main() -> int:
 
     sym = args.symbol.upper()
     p = Path(args.bars) if args.bars else (
-        HERE / "cache" / "cardinality" / f"{sym}_1d.json")
+        CACHE_ROOT / "cardinality" / f"{sym}_1d.json")
     df = None
     if p.exists():
         doc = json.loads(p.read_text(encoding="utf-8"))

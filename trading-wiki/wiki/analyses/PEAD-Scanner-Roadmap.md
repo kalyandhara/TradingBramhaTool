@@ -170,7 +170,7 @@ quality-momentum / "Coffee-Can-meets-drift" sweet spot.
 
 | Half | Already built | Where |
 |---|---|---|
-| Quality small-cap screen (Mkt cap < ceiling, Debt/equity < 1, ROCE > 15, OPM > 10) | ✅ | [multibagger_candidates.py](tools/multibagger_candidates.py) — the exact screener.in query |
+| Quality small-cap screen (Mkt cap < ceiling, Debt/equity < 1, ROCE > 15, OPM > 10) | ✅ then ✗ | `multibagger_candidates.py` *(deleted 2026-11-29)* — held the exact screener.in query |
 | ROE / ROCE / OPM floors as tunable gates | ✅ | High-Growth Screener page ([dashboard_app.py](tools/dashboard_app.py) — `hg_roe`/`hg_roce`/`hg_opm` sliders) |
 | Proxy-PEAD drift engine (event inference + SUV + drift score) | ✅ | `scan_pead` ([scanner_templates.py](tools/scanner_templates.py)) |
 | screener.in session to pull fundamentals | ✅ | `screener_login.py` / `get_screener_sessionid()` (Phase-3 unblock) |

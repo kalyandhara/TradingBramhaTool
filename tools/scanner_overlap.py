@@ -43,10 +43,11 @@ import pandas as pd
 
 import scanner_templates as sc
 import opportunity_hub as oh
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-FRAME_CACHE = HERE / "cache" / "overlap"
-UNIVERSE_FILE = HERE / "cache" / "nse_nifty500_constituents.json"
+FRAME_CACHE = CACHE_ROOT / "overlap"
+UNIVERSE_FILE = CACHE_ROOT / "nse_nifty500_constituents.json"
 
 WARMUP = 260          # every scanner needs a year-ish; ATH/IPO want far more (see report)
 DEFAULT_DAYS = 1500
