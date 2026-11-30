@@ -6807,7 +6807,12 @@ if current_page == "Scanner Hub":
     
     # Beginner-friendly help
     help_panels.render("scanner_hub")
-    __import__("scanner_plans").render()      # PR-2 · trade-plan coverage census
+    # PR-2 · trade-plan coverage census. Wrapped so a help-panel glitch or a
+    # corrupt census cache can never kill the rest of the Scanner Hub page.
+    try:
+        __import__("scanner_plans").render()
+    except Exception as _exc:
+        _log.warning("scanner_hub help/census render failed: %s", _exc)
 
 
     # ── Scanner card grid (full-width, replaces left panel) ──────────────────
