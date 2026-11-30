@@ -389,6 +389,20 @@ def test_assess_cut_points():
     assert bd._direction_word(None) is None
 
 
+# --- CLI entry tests --------------------------------------------------------
+def test_cli_help_exits_zero():
+    try:
+        bd.main(["--help"])
+    except SystemExit as e:
+        assert e.code == 0, f"expected exit 0, got {e.code}"
+        return
+    raise AssertionError("main(['--help']) did not raise SystemExit")
+
+
+def test_cli_no_symbols_returns_one():
+    assert bd.main([]) == 1
+
+
 if __name__ == "__main__":
     test_module_imports()
     check("module imports", True)
@@ -458,6 +472,10 @@ if __name__ == "__main__":
     check("assess deep none", True)
     test_assess_cut_points()
     check("assess cut points", True)
+    test_cli_help_exits_zero()
+    check("cli help exits zero", True)
+    test_cli_no_symbols_returns_one()
+    check("cli no symbols returns one", True)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s):")
         for f in FAILURES:
