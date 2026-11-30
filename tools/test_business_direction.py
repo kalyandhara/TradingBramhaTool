@@ -275,6 +275,44 @@ def test_earnings_quality_divide_by_zero_guard():
     assert res["score"] is None
 
 
+# --- capital allocation axis tests ------------------------------------------
+def test_capital_allocation_high():
+    deep = {
+        "roce": 18.0,
+        "roce_prev": 14.0,       # +4pp → ~88
+        "capex": 40.0,
+        "depreciation": 100.0,   # reinvestment 40% → ~65
+    }
+    res = bd._score_capital_allocation({}, deep)
+    assert res["score"] >= 70, res
+
+
+def test_capital_allocation_low():
+    deep = {
+        "roce": 8.0,
+        "roce_prev": 15.0,        # -7pp → low
+        "capex": 200.0,
+        "depreciation": 100.0,    # reinvestment 200% → empire-building → low
+    }
+    res = bd._score_capital_allocation({}, deep)
+    assert res["score"] <= 35, res
+
+
+def test_capital_allocation_depreciation_zero_guard():
+    deep = {"roce": 18.0, "roce_prev": 15.0, "capex": 60.0, "depreciation": 0.0}
+    res = bd._score_capital_allocation({}, deep)
+    # reinvestment sub-score skipped (depreciation=0), ROCE trend still counts
+    assert res["score"] is not None
+    assert res["n_used"] == 1
+
+
+def test_capital_allocation_all_missing():
+    res = bd._score_capital_allocation({}, {})
+    assert res["score"] is None
+    assert res["verdict"] is None
+    assert res["n_used"] == 0
+
+
 if __name__ == "__main__":
     test_module_imports()
     check("module imports", True)
@@ -326,6 +364,14 @@ if __name__ == "__main__":
     check("earnings quality all missing", True)
     test_earnings_quality_divide_by_zero_guard()
     check("earnings quality divide-by-zero guard", True)
+    test_capital_allocation_high()
+    check("capital allocation high", True)
+    test_capital_allocation_low()
+    check("capital allocation low", True)
+    test_capital_allocation_depreciation_zero_guard()
+    check("capital allocation depreciation zero guard", True)
+    test_capital_allocation_all_missing()
+    check("capital allocation all missing", True)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s):")
         for f in FAILURES:
