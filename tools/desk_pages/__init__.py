@@ -65,6 +65,7 @@ PAGES: dict[str, str] = {
     "Screener": "screener",
     "Pipeline Log": "pipeline_log",
     "Portfolio": "portfolio",
+    "Delete Funnel": "delete_funnel",
     "High-Growth Screener": "high_growth_screener",
     "Sector wise Navigation": "sector_lobby",
     "Glossary": "glossary",
