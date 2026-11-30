@@ -313,6 +313,82 @@ def test_capital_allocation_all_missing():
     assert res["n_used"] == 0
 
 
+# --- assess() combined + coverage + direction word tests --------------------
+def _full_payload(direction: str = "improving"):
+    """Synthetic payload producing all four axes at a given quality level."""
+    if direction == "improving":
+        deep = {
+            "annual": [{"net_income": 100.0, "net_margin": 0.20}],
+            "revenue_yoy": 25.0, "revenue_cagr_3y": 10.0,
+            "profit_yoy": 25.0, "profit_cagr_3y": 10.0,
+            "margin_cv": 0.05,
+            "fcf": 120.0, "fcf_negative_streak": 0,
+            "debtor_days": 30, "debtor_days_history": [40],
+            "roce": 18.0, "roce_prev": 14.0,
+        }
+        fundamentals = {"pe": 16.0, "dividend_yield": 0.02, "price": 500.0, "eps_ttm": 20.0}
+    elif direction == "deteriorating":
+        deep = {
+            "annual": [{"net_income": 100.0, "net_margin": 0.05}],
+            "revenue_yoy": -10.0, "revenue_cagr_3y": 20.0,
+            "profit_yoy": -10.0, "profit_cagr_3y": 20.0,
+            "margin_cv": 0.9,
+            "fcf": 50.0, "fcf_negative_streak": 3,
+            "debtor_days": 60, "debtor_days_history": [40],
+            "roce": 8.0, "roce_prev": 15.0,
+        }
+        fundamentals = {"pe": 30.0}
+    else:  # mixed
+        deep = {
+            "annual": [{"net_income": 100.0, "net_margin": 0.15}],
+            "revenue_yoy": 25.0, "revenue_cagr_3y": 10.0,
+            "profit_yoy": -10.0, "profit_cagr_3y": 20.0,
+            "margin_cv": 0.05,
+            "fcf": 120.0, "fcf_negative_streak": 0,
+            "debtor_days": 30, "debtor_days_history": [40],
+            "roce": 8.0, "roce_prev": 15.0,
+        }
+        fundamentals = {"pe": 16.0}
+    return fundamentals, deep
+
+
+def test_assess_improving():
+    f, d = _full_payload("improving")
+    res = bd.assess("TEST.NS", f, d)
+    assert res["direction_word"] == "IMPROVING", res
+    assert res["direction_score"] >= 70, res
+    assert res["coverage"]["have"] > 0
+
+
+def test_assess_deteriorating():
+    f, d = _full_payload("deteriorating")
+    res = bd.assess("TEST.NS", f, d)
+    assert res["direction_word"] == "DETERIORATING", res
+    assert res["direction_score"] <= 50, res
+
+
+def test_assess_mixed_stable():
+    f, d = _full_payload("mixed")
+    res = bd.assess("TEST.NS", f, d)
+    assert res["direction_word"] == "STABLE", res
+
+
+def test_assess_deep_none():
+    res = bd.assess("TEST.NS")
+    assert res["direction_word"] is None
+    assert res["direction_score"] is None
+    assert res["coverage"]["have"] == 0
+    assert res["coverage"]["total"] == 0
+
+
+def test_assess_cut_points():
+    # direction_score exactly 70 → IMPROVING; 50 → STABLE; 49 → DETERIORATING
+    assert bd._direction_word(70) == "IMPROVING"
+    assert bd._direction_word(50) == "STABLE"
+    assert bd._direction_word(49) == "DETERIORATING"
+    assert bd._direction_word(None) is None
+
+
 if __name__ == "__main__":
     test_module_imports()
     check("module imports", True)
@@ -372,6 +448,16 @@ if __name__ == "__main__":
     check("capital allocation depreciation zero guard", True)
     test_capital_allocation_all_missing()
     check("capital allocation all missing", True)
+    test_assess_improving()
+    check("assess improving", True)
+    test_assess_deteriorating()
+    check("assess deteriorating", True)
+    test_assess_mixed_stable()
+    check("assess mixed stable", True)
+    test_assess_deep_none()
+    check("assess deep none", True)
+    test_assess_cut_points()
+    check("assess cut points", True)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s):")
         for f in FAILURES:
