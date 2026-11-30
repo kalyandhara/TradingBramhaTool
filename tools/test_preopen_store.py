@@ -110,6 +110,14 @@ def test_bhav_history_and_to_avg(db):
     assert ps.load_card("2026-11-30", db_path=db).to_avg.iloc[0] == pytest.approx(2e7)
 
 
+def test_connections_are_closed_so_the_file_can_be_removed(db):
+    ps.save_snapshot(adjust([_row("A")], {}), set(), captured_at=CAP, db_path=db)
+    ps.load_card("2026-11-30", db_path=db)
+    ps.last_run(db_path=db)
+    os.remove(db)                      # WinError 32 if any connection is still open
+    assert not db.exists()
+
+
 def test_runs_log(db):
     ps.log_run("2026-11-30", n_rows=5, n_card=2, error=None, run_at=CAP, db_path=db)
     assert ps.last_run(db_path=db)["n_card"] == 2

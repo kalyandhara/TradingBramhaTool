@@ -265,6 +265,21 @@ JOBS: dict[str, JobSpec] = {
         # calendar weekday as the NSE session it reads.
         default_time="08:00",
     ),
+    "preopen_daily": JobSpec(
+        id="preopen_daily",
+        label="Pre-Open Gaps (capture + reasons)",
+        desc="Saves NSE's 09:00–09:08 auction into preopen.db, adjusts ex-date gaps, "
+             "attaches filed / deal / sector-cluster reasons, and back-fills day outcomes "
+             "from the bhavcopy. NSE serves only the latest auction — a missed day is "
+             "lost. ~1 min (first run ~3 min: 20 sessions of turnover history).",
+        task_name="TradingBramha-PreopenDaily",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "preopen_job.py"}"',
+        # 10:00 local (US Eastern) = 20:30 IST winter / 19:30 IST summer: after the
+        # close and the bhavcopy, same weekday as the IST session; NSE still serves
+        # that morning's 09:08 auction snapshot then.
+        default_time="10:00",
+    ),
     "daily_digest": JobSpec(
         id="daily_digest",
         label="Daily Digest Email",

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, time
 from pathlib import Path
 
@@ -50,8 +51,16 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 
-def _connect(db_path) -> sqlite3.Connection:
-    return sqlite3.connect(str(db_path))
+@contextmanager
+def _connect(db_path):
+    """Commit on success and ALWAYS close. sqlite3's own `with conn:` only commits,
+    leaving the file open — on Windows that blocks deleting or replacing it."""
+    c = sqlite3.connect(str(db_path))
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
 
 
 def init_db(db_path=DB_PATH) -> None:
