@@ -7,7 +7,7 @@ dashboard_app re-imports every name, so callers are unchanged.
 from __future__ import annotations
 
 import statistics as _stats
-from datetime import date
+from datetime import date, timedelta
 
 import fundamentals_deep as fdeep
 import horizon_geometry as hgeo
@@ -40,6 +40,32 @@ def _cr(v: float | None, currency: str | None = "INR") -> str | None:
 def _q(v: float | None, suffix: str = "", dp: int = 2) -> str | None:
     """Format a number, preserving None so stat_card can render DATA N/A."""
     return None if v is None else f"{v:,.{dp}f}{suffix}"
+
+
+def _freshness_line(statements_as_of: str | None) -> str | None:
+    """B-200 — source attribution + missing-quarter staleness flag.
+
+    Statements come from yfinance (Yahoo). The latest annual period yfinance
+    returns is the most recent completed fiscal year; if it is older than ~15
+    months the current-quarter statements are missing — flag it instead of
+    printing a stale date as if it were fresh.
+
+    Returns a short suffix like " · missing Q2FY27" or None when fresh enough,
+    plus appends the source token "· Yahoo".
+    """
+    if not statements_as_of:
+        return None
+    today = date.today()
+    try:
+        d = date.fromisoformat(str(statements_as_of)[:10])
+    except ValueError:
+        return None
+    age_months = (today.year - d.year) * 12 + (today.month - d.month)
+    if age_months > 15:
+        # Indian fiscal years end 31-Mar; the most recent completed FY's
+        # period-end is what yfinance labels "latest annual". Flag staleness.
+        return f" · {d.strftime('%b %Y')} stale (>15 months)"
+    return None
 
 
 def _median_pe_history(deep: dict | None, closes: pd.Series | pd.DataFrame | None,
@@ -126,7 +152,9 @@ def render_fundamental_header(symbol: str, df: pd.DataFrame,
           </div>
           <div style="margin-top:7px;">{''.join(chips)}</div>
           <div class="tb-micro" style="margin-top:2px;">
-            PRICE AS OF {as_of} · STATEMENTS AS OF {d.get('as_of') or '—'}</div>
+            PRICE AS OF {as_of} · STATEMENTS AS OF {d.get('as_of') or '—'}
+            {_freshness_line(d.get('as_of')) or ''} · Yahoo
+          </div>
         </div>
         """,
         unsafe_allow_html=True,
