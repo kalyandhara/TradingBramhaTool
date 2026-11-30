@@ -212,6 +212,69 @@ def test_valuation_no_pe_in_fundamentals():
     assert res["verdict"] is None
 
 
+# --- earnings quality axis tests --------------------------------------------
+def test_earnings_quality_high():
+    deep = {
+        "annual": [{"net_income": 100.0}],
+        "fcf": 120.0,              # FCF > profit → positive gap → high
+        "fcf_negative_streak": 0,  # → 100
+        "debtor_days": 30,
+        "debtor_days_history": [40],  # falling → negative change → high
+    }
+    res = bd._score_earnings_quality({"dividend_yield": 0.02, "price": 500.0, "eps_ttm": 20.0}, deep)
+    assert res["score"] >= 70, res
+    assert res["verdict"] == "STRONG"
+
+
+def test_earnings_quality_low():
+    deep = {
+        "annual": [{"net_income": 100.0}],
+        "fcf": 50.0,               # FCF << profit → negative gap → low
+        "fcf_negative_streak": 3,  # → 20
+        "debtor_days": 60,
+        "debtor_days_history": [40],  # rising → positive change → low
+    }
+    res = bd._score_earnings_quality({"dividend_yield": 0.0, "price": 500.0, "eps_ttm": 20.0}, deep)
+    assert res["score"] <= 35, res
+
+
+def test_earnings_quality_min_drag_not_compensable():
+    # Great FCF gap but long FCF negative streak → min_drag drags score down
+    deep = {
+        "annual": [{"net_income": 100.0}],
+        "fcf": 200.0,              # huge positive gap → ~95
+        "fcf_negative_streak": 2,  # → 50
+    }
+    res = bd._score_earnings_quality({}, deep)
+    # mean ~72, worst 50 → min_drag ~61 → below STRONG threshold
+    assert res["score"] < 70, res
+
+
+def test_earnings_quality_partial_missing():
+    deep = {
+        "annual": [{"net_income": 100.0}],
+        "fcf": 120.0,
+        # streak missing, debtor days missing, no dividend info
+    }
+    res = bd._score_earnings_quality({}, deep)
+    assert res["score"] is not None
+    assert res["n_used"] == 1  # only fcf_profit_gap_pct resolved
+
+
+def test_earnings_quality_all_missing():
+    res = bd._score_earnings_quality({}, {"annual": [{"net_income": None}]})
+    assert res["score"] is None
+    assert res["verdict"] is None
+
+
+def test_earnings_quality_divide_by_zero_guard():
+    # net_income = 0 → fcf_profit_gap_pct skipped (division by zero guarded)
+    deep = {"annual": [{"net_income": 0.0}], "fcf": 100.0}
+    res = bd._score_earnings_quality({}, deep)
+    # No FCF gap sub-score (profit=0), no other inputs → score None
+    assert res["score"] is None
+
+
 if __name__ == "__main__":
     test_module_imports()
     check("module imports", True)
@@ -251,6 +314,18 @@ if __name__ == "__main__":
     check("valuation fewer than two year-ends missing", True)
     test_valuation_no_pe_in_fundamentals()
     check("valuation no PE missing", True)
+    test_earnings_quality_high()
+    check("earnings quality high", True)
+    test_earnings_quality_low()
+    check("earnings quality low", True)
+    test_earnings_quality_min_drag_not_compensable()
+    check("earnings quality min_drag", True)
+    test_earnings_quality_partial_missing()
+    check("earnings quality partial missing", True)
+    test_earnings_quality_all_missing()
+    check("earnings quality all missing", True)
+    test_earnings_quality_divide_by_zero_guard()
+    check("earnings quality divide-by-zero guard", True)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s):")
         for f in FAILURES:
