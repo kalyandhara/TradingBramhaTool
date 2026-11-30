@@ -1,6 +1,11 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-11-29] remove | multibagger_candidates.py and promoter_profit_surprise.py deleted
+- Both were screener.in-cookie-gated CLI scripts whose only desk entry point was the Other Screeners page, removed earlier today. Nothing imported them and no scheduler job ran them.
+- `test_out_paths.py` no longer checks them. Comments in `sector_rotation.py`, `value_screen.py` and `multibagger_cardinality.py` updated; `multibagger_cardinality` and `value_screen` still stand on their own.
+- `multibagger_candidates` was never measured (B-73p0) and still is not. The nearest free, cookie-less equivalent is `value_screen`, whose `Thresholds` defaults start from the same ROCE>15 / OPM>10 / D/E<1 bounds. Earlier entries that cite either script are history and stay as written.
+
 ## [2026-11-29] remove | Other Screeners page removed from the desk
 - Dropped from the Screening nav, `PAGE_BLURBS` and the `desk_pages.PAGES` registry; `tools/desk_pages/other_screeners.py` deleted (nothing imported from it).
 - Sector Map hints that sent users there now point to **🛰 Rebuild from NSE filings**. The legacy Regenerate button still re-runs on any `screener_export_*.csv` already on disk, but nothing writes new ones.

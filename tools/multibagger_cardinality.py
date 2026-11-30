@@ -15,8 +15,8 @@ could not have answered anything. B-73's own text applies the same rule to the S
 ask: *"first deliverable is a DATA probe, not a screen."* Phase 0 earns it too.
 
 ── What the screen actually is ──────────────────────────────────────────────────
-`multibagger_candidates.QUERY` is a LIVE screener.in query behind a session
-cookie, returning today's snapshot only. It stores no history, so there is nothing
+`multibagger_candidates.QUERY` (module deleted 2026-11-29) was a LIVE screener.in
+query behind a session cookie, returning today's snapshot only. It stores no history, so there is nothing
 to replay — the screen has to be RECONSTRUCTED point-in-time before it can be
 scored, and this module counts whether that reconstruction has enough left in it
 to be worth running.

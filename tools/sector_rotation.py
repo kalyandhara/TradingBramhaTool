@@ -502,7 +502,7 @@ def run(export_path: Path) -> None:
     # Merge into the existing workbook (Rotation Map / Promoter+FII sheets from the
     # other tools may already live here) rather than overwriting the whole file —
     # pd.ExcelWriter's default mode recreates the file from scratch and silently
-    # destroys any sheets written by sector_rotation_trail.py / promoter_profit_surprise.py.
+    # destroys any sheets written by sector_rotation_trail.py.
     if out_path.exists():
         wb = openpyxl.load_workbook(out_path)
     else:
