@@ -110,5 +110,19 @@ def test_empty_card_has_no_rows():
     assert e.up == [] and e.down == [] and e.footer_counts.startswith("0 gaps")
 
 
+def test_md_escape_neutralises_links_badges_and_latex():
+    from desk_pages.pre_open_gaps import md_escape
+    s = md_escape("Win [click](javascript:alert(1)) :green-badge[FAKE] $x$ **b**")
+    assert "[click](" not in s and ":green-badge[" not in s and "$x$" not in s and "**b**" not in s
+
+
+def test_safe_url_allows_only_http_and_encodes():
+    from desk_pages.pre_open_gaps import safe_url
+    assert safe_url("javascript:alert(1)") is None
+    assert safe_url("data:text/html,x") is None
+    assert safe_url("https://nsearchives.nseindia.com/a b).pdf") == "https://nsearchives.nseindia.com/a%20b%29.pdf"
+    assert safe_url(None) is None
+
+
 def test_mounted_once_in_dashboard_app():
     assert APP_TEXT.count("dpages.home_preopen_gaps()") == 1

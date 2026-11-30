@@ -28,6 +28,24 @@ BADGE = {"T0": ":orange-badge[EX-DATE]", "T1": ":green-badge[FILED · {bucket}]"
          "NONE": ":gray-badge[NO REASON ON RECORD]"}
 _DASH = "—"
 _BADGE_TEXT = re.compile(r":\w+-badge\[([^\]]*)\]")
+#: Markdown / Streamlit-directive characters. Filing text and corporate-action
+#: subjects are written by companies, not by this desk: escaped so a filing cannot
+#: inject a link, a fake badge (:green-badge[…]), LaTeX ($…$) or emphasis.
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]()#+\-!:<>|~${}])")
+
+
+def md_escape(text) -> str:
+    """Backslash-escape every Markdown/Streamlit-directive character."""
+    return _MD_SPECIAL.sub(r"\\\1", str(text or ""))
+
+
+def safe_url(url) -> str | None:
+    """http(s) only, with spaces and parentheses percent-encoded; anything else → None."""
+    from urllib.parse import urlsplit
+    u = str(url or "").strip()
+    if not u or urlsplit(u).scheme.lower() not in ("http", "https"):
+        return None
+    return quote(u, safe=":/?#&=%.,~@!$'*+;-_")
 
 
 @dataclass
@@ -146,10 +164,11 @@ def card_text(m: CardModel) -> str:
 def _rows(st, rows: list[dict]) -> None:
     for r in rows:
         c = st.columns([1.3, 4.2, 0.8, 0.9, 0.9, 0.9, 1.0], vertical_alignment="center")
-        c[0].markdown(f"**[{r['symbol']}]({r['link']})**")
-        reason = r["badge"] + (f" {r['text']}" if r["text"] else "")
-        if r["url"]:
-            reason += f" [↗]({r['url']})"
+        c[0].markdown(f"**[{md_escape(r['symbol'])}]({r['link']})**")
+        reason = r["badge"] + (f" {md_escape(r['text'])}" if r["text"] else "")
+        url = safe_url(r["url"])
+        if url:
+            reason += f" [↗]({url})"
         c[1].markdown(reason)
         c[2].markdown(f":{'green' if r['gap'] > 0 else 'red'}[**{_pct(r['gap'])}**]")
         c[3].caption(r["auction_cr"])
@@ -197,5 +216,5 @@ def render() -> None:
         st.markdown(f"**▼ Gapping down ({len(m.down)})**")
         _rows(st, m.down)
         for e in m.ex_date:
-            st.caption(f"ⓘ **{e['symbol']}** — {e['text']}")
+            st.caption(f"ⓘ **{md_escape(e['symbol'])}** — {md_escape(e['text'])}")
         st.caption(f"{m.footer_counts}  \n{FOOTER}")
