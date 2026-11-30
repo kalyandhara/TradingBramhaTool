@@ -3,10 +3,9 @@
 Checked on-demand each time this dashboard loads/refreshes — no background
 process or push notifications, consistent with the manual-trigger model.
 
-`check_alert` and `portfolio_summary` are shared module-level state owned by
-the monolith (Home's overview card also reads them), so this page imports them
-rather than duplicating them. Everything else the body touches is imported here
-for itself.
+`check_alert` and `portfolio_summary` live in `alert_state` (extracted from
+`dashboard_app.py` so this page does not reach into `__main__`, which raises
+`StreamlitDuplicateElementKey`).
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ import streamlit as st
 
 import portfolio_db as db
 import ui_tables as uit
-from dashboard_app import check_alert, portfolio_summary
+from alert_state import check_alert, portfolio_summary
 
 
 def render() -> None:
