@@ -296,6 +296,38 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_sector_map_period
                 ON sector_map(period, universe);
+
+            -- Sector dimension, SCD2 (slowly changing dimension type 2). One row
+            -- per (symbol, exchange, version); exactly one row per (symbol,
+            -- exchange) carries is_current = 1 with effective_to IS NULL — that
+            -- invariant is enforced by the ETL, not here. A CACHE, not a journal:
+            -- every row is recomputable from NSE's constituent CSV, so a missing
+            -- run costs one fetch rather than a hole in a record.
+            CREATE TABLE IF NOT EXISTS sector_dim (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol        TEXT    NOT NULL,
+                exchange      TEXT    NOT NULL,
+                name          TEXT,
+                isin          TEXT,
+                sector        TEXT,
+                industry      TEXT,
+                effective_from TEXT   NOT NULL,
+                effective_to   TEXT,
+                is_current     INTEGER NOT NULL DEFAULT 1,
+                listed_status  TEXT    NOT NULL DEFAULT 'LISTED',
+                source         TEXT    NOT NULL,
+                run_date       TEXT    NOT NULL,
+                version        INTEGER NOT NULL DEFAULT 1,
+                created_at     TEXT    NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_sector_dim_sym_ex_ver
+                ON sector_dim(symbol, exchange, version);
+            CREATE INDEX IF NOT EXISTS idx_sector_dim_current
+                ON sector_dim(symbol, exchange) WHERE is_current = 1;
+            CREATE INDEX IF NOT EXISTS idx_sector_dim_listed
+                ON sector_dim(listed_status);
+            CREATE INDEX IF NOT EXISTS idx_sector_dim_effective
+                ON sector_dim(effective_from, effective_to);
             """
         )
         conn.commit()
@@ -463,6 +495,165 @@ def prune_sector_map(keep: int = 6) -> int:
             drop)
         conn.commit()
         return cur.rowcount
+    finally:
+        conn.close()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Sector dimension (SCD2) query API
+# ──────────────────────────────────────────────────────────────────────────────
+
+def get_current_sector(symbol: str, exchange: str = "NSE") -> str | None:
+    """Current sector for a symbol/exchange, or None if unmapped/missing."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT sector FROM sector_dim "
+            "WHERE symbol = ? AND exchange = ? AND is_current = 1 "
+            "ORDER BY version DESC LIMIT 1",
+            (symbol.upper(), exchange),
+        ).fetchone()
+        return row["sector"] if row else None
+    finally:
+        conn.close()
+
+
+def get_current_map(exchange: str | None = None) -> dict[tuple[str, str], dict]:
+    """All current (is_current = 1) rows, keyed by (symbol, exchange)."""
+    conn = get_connection()
+    try:
+        if exchange:
+            rows = conn.execute(
+                "SELECT * FROM sector_dim WHERE is_current = 1 AND exchange = ?",
+                (exchange,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM sector_dim WHERE is_current = 1"
+            ).fetchall()
+        return {(r["symbol"], r["exchange"]): dict(r) for r in rows}
+    finally:
+        conn.close()
+
+
+def get_history(symbol: str, exchange: str) -> list[dict]:
+    """All versions for a symbol/exchange, newest first."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM sector_dim "
+            "WHERE symbol = ? AND exchange = ? "
+            "ORDER BY version DESC, effective_from DESC",
+            (symbol.upper(), exchange),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_sector_as_of(symbol: str, exchange: str, date: str) -> str | None:
+    """Sector in force on `date` (YYYY-MM-DD): effective_from <= date AND
+    (effective_to IS NULL OR date <= effective_to). Newest matching row wins."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT sector FROM sector_dim "
+            "WHERE symbol = ? AND exchange = ? "
+            "AND effective_from <= ? "
+            "AND (effective_to IS NULL OR ? <= effective_to) "
+            "ORDER BY version DESC, effective_from DESC LIMIT 1",
+            (symbol.upper(), exchange, date, date),
+        ).fetchone()
+        return row["sector"] if row else None
+    finally:
+        conn.close()
+
+
+def get_reclassifications(since: str, until: str) -> list[dict]:
+    """Rows whose sector changed between `since` and `until` (by effective_from).
+
+    Returns current-version rows whose sector differs from their immediate
+    predecessor version for the same (symbol, exchange).
+    """
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM sector_dim "
+            "WHERE is_current = 1 AND effective_from BETWEEN ? AND ?",
+            (since, until),
+        ).fetchall()
+        out: list[dict] = []
+        for r in rows:
+            prev = conn.execute(
+                "SELECT sector FROM sector_dim "
+                "WHERE symbol = ? AND exchange = ? AND version < ? "
+                "ORDER BY version DESC LIMIT 1",
+                (r["symbol"], r["exchange"], r["version"]),
+            ).fetchone()
+            if prev is not None and prev["sector"] != r["sector"]:
+                d = dict(r)
+                d["previous_sector"] = prev["sector"]
+                out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def get_newly_listed(since: str) -> list[dict]:
+    """Version-1 rows (first appearance) with effective_from >= since."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM sector_dim "
+            "WHERE version = 1 AND effective_from >= ? "
+            "ORDER BY effective_from DESC",
+            (since,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_delisted(since: str) -> list[dict]:
+    """Rows with listed_status = 'DELISTED' and effective_to >= since."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM sector_dim "
+            "WHERE listed_status = 'DELISTED' AND effective_to IS NOT NULL "
+            "AND effective_to >= ? "
+            "ORDER BY effective_to DESC",
+            (since,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def sector_dim_stats() -> dict:
+    """Counts: current, delisted, total_versions, by exchange."""
+    conn = get_connection()
+    try:
+        current = conn.execute(
+            "SELECT COUNT(*) FROM sector_dim WHERE is_current = 1"
+        ).fetchone()[0]
+        delisted = conn.execute(
+            "SELECT COUNT(*) FROM sector_dim WHERE listed_status = 'DELISTED'"
+        ).fetchone()[0]
+        total_versions = conn.execute(
+            "SELECT COUNT(*) FROM sector_dim"
+        ).fetchone()[0]
+        by_exchange = {
+            r[0]: r[1] for r in conn.execute(
+                "SELECT exchange, COUNT(*) FROM sector_dim GROUP BY exchange"
+            )
+        }
+        return {
+            "current": current,
+            "delisted": delisted,
+            "total_versions": total_versions,
+            "by_exchange": by_exchange,
+        }
     finally:
         conn.close()
 
