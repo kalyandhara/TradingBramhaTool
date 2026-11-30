@@ -76,6 +76,20 @@ def _metric_rows(symbol: str, days: int = 400):
     }, rows
 
 
+def _apply_action(state: dict, action: str, payload=None) -> dict:
+    """Pure: given a session-state-like dict and an action, return a new state.
+
+    Actions: "swap" exchanges sc_a/sc_b; "pill" sets both from a (a, b) tuple.
+    Never mutates the input — Streamlit owns session_state, this just computes it.
+    """
+    state = dict(state)
+    if action == "swap":
+        state["sc_a"], state["sc_b"] = state.get("sc_b", ""), state.get("sc_a", "")
+    elif action == "pill" and payload:
+        state["sc_a"], state["sc_b"] = payload
+    return state
+
+
 def _fmt(v, fmt="{:.2f}", na="—"):
     if v is None:
         return na
@@ -113,15 +127,16 @@ def render() -> None:
     a = c1.text_input("Stock A", key="sc_a", placeholder="e.g. RELIANCE.NS")
     b = c2.text_input("Stock B", key="sc_b", placeholder="e.g. TCS.NS")
     if c3.button("Swap A ↔ B", key="sc_swap", use_container_width=True):
-        _a, _b = st.session_state.get("sc_a", ""), st.session_state.get("sc_b", "")
-        st.session_state["sc_a"], st.session_state["sc_b"] = _b, _a
+        _st = _apply_action(st.session_state, "swap")
+        st.session_state["sc_a"], st.session_state["sc_b"] = _st["sc_a"], _st["sc_b"]
         st.rerun()
 
     st.markdown("**Quick compare**")
     pill_cols = st.columns(len(QUICK_COMPARE))
     for i, (label, sa, sb) in enumerate(QUICK_COMPARE):
         if pill_cols[i].button(label, key=f"sc_pill_{i}", use_container_width=True):
-            st.session_state["sc_a"], st.session_state["sc_b"] = sa, sb
+            _st = _apply_action(st.session_state, "pill", (sa, sb))
+            st.session_state["sc_a"], st.session_state["sc_b"] = _st["sc_a"], _st["sc_b"]
             st.rerun()
 
     a_sym = (st.session_state.get("sc_a") or "").strip().upper()
