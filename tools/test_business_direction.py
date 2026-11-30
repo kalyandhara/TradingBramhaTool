@@ -89,6 +89,69 @@ def test_axis_min_drag():
     assert res["verdict"] == "WEAK"
 
 
+# --- trajectory axis tests --------------------------------------------------
+def _deep_trajectory(*, revenue_yoy=None, profit_yoy=None,
+                     revenue_cagr_3y=None, profit_cagr_3y=None,
+                     margin_cv=None, annual_margins=None):
+    deep = {}
+    if revenue_yoy is not None:
+        deep["revenue_yoy"] = revenue_yoy
+    if profit_yoy is not None:
+        deep["profit_yoy"] = profit_yoy
+    if revenue_cagr_3y is not None:
+        deep["revenue_cagr_3y"] = revenue_cagr_3y
+    if profit_cagr_3y is not None:
+        deep["profit_cagr_3y"] = profit_cagr_3y
+    if margin_cv is not None:
+        deep["margin_cv"] = margin_cv
+    if annual_margins is not None:
+        deep["annual"] = [{"net_margin": m} for m in annual_margins]
+    return deep
+
+
+def test_trajectory_improving():
+    deep = _deep_trajectory(
+        revenue_yoy=30, revenue_cagr_3y=10,      # gap +20 → 95
+        profit_yoy=30, profit_cagr_3y=10,        # gap +20 → 95
+        margin_cv=0.05,                          # → 95
+    )
+    res = bd._score_trajectory({}, deep)
+    assert res["score"] >= 70, res
+    assert res["verdict"] == "STRONG"
+    assert res["missing"] == []
+    assert res["n_used"] == 3
+
+
+def test_trajectory_deteriorating():
+    deep = _deep_trajectory(
+        revenue_yoy=-10, revenue_cagr_3y=20,     # gap -30 → 20
+        profit_yoy=-10, profit_cagr_3y=20,       # gap -30 → 20
+        margin_cv=0.9,                           # → 10
+    )
+    res = bd._score_trajectory({}, deep)
+    assert res["score"] <= 30, res
+    assert res["verdict"] == "POOR"
+
+
+def test_trajectory_partial_missing_still_scores():
+    deep = _deep_trajectory(
+        revenue_yoy=5,
+        profit_yoy=5, profit_cagr_3y=10,
+        margin_cv=0.10,
+    )
+    res = bd._score_trajectory({}, deep)
+    assert res["score"] is not None
+    assert res["n_used"] == 2
+
+
+def test_trajectory_all_missing():
+    deep = _deep_trajectory()
+    res = bd._score_trajectory({}, deep)
+    assert res["score"] is None
+    assert res["verdict"] is None
+    assert res["n_used"] == 0
+
+
 if __name__ == "__main__":
     test_module_imports()
     check("module imports", True)
@@ -110,6 +173,14 @@ if __name__ == "__main__":
     check("_axis mean agg", True)
     test_axis_min_drag()
     check("_axis min_drag", True)
+    test_trajectory_improving()
+    check("trajectory improving", True)
+    test_trajectory_deteriorating()
+    check("trajectory deteriorating", True)
+    test_trajectory_partial_missing_still_scores()
+    check("trajectory partial missing still scores", True)
+    test_trajectory_all_missing()
+    check("trajectory all missing", True)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s):")
         for f in FAILURES:
