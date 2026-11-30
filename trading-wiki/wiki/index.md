@@ -266,6 +266,7 @@ _Last updated: 2026-11-29 | Pages: 356 | Sources ingested: 124_
 ## Analyses
 | Page | Date | Topic |
 |------|------|-------|
+| [Pre-Open-Gap-Reasons-Assessment](analyses/Pre-Open-Gap-Reasons-Assessment.md) | 2026-11-29 | **Assessment only, nothing built:** a Pre-Open Gaps card with reasons as ontology impact nodes. Free NSE feeds suffice. On 30-Nov only 5–29% of ≥2% gappers had a filing, so most rows read "no reason on record". A corporate-action gate is mandatory (TECHM −49.8% and INTERARCH −79.7% were ex-date artefacts). Reason tiers T0–T5, with the LLM as summariser only. A closed-vocabulary impact graph. Placement: Home "What moved today". A 07:00 ET capture job. Ledger retention class (b). ≈8–9 days. 6 open questions |
 | [Plan-Odds-Baseline-Robust](analyses/Plan-Odds-Baseline-Robust.md) | 2026-11-03 | B-183c: plan odds with d clipped at ±3R and a strict placebo gate — gate passed; 8 BEATS, 8 AT, 6 BELOW, 1 THIN; 14 card lines live |
 | [Plan-Odds-Baseline-Measured](analyses/Plan-Odds-Baseline-Measured.md) | 2026-11-03 | B-183 result: scanner plans vs a drift-free no-edge baseline — 8 BEATS (4 robust), 11 AT, 2 BELOW; placebo caveats; card labels held |
 | [Failed-Breakdown-Sweep](analyses/Failed-Breakdown-Sweep.md) | 2026-11-03 | B-203: the two-candle stop run (close below support, reclaimed within 3) as a screen-only scanner and chart overlay; pre-registered 20-session edge study, ALL and equal-lows POOL arms |

@@ -1,6 +1,21 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-11-29] assessment | Pre-Open Gap Reasons: card + ontology impact nodes (not built)
+- [[analyses/Pre-Open-Gap-Reasons-Assessment]] is an end-to-end study for a "Pre-Open Gaps" card whose Reason column feeds ontology impact nodes. It answers the user's reference card and revives the parked plan (2026-10-22).
+- **Live probe, 30-Nov-2026 09:58 IST:** NSE pre-open `FO` (218 rows) and `ALL` (2,348 rows) are free and still served the 09:08 snapshot. `ALL` has no marketCap.
+  - Of 324 \|gap\| ≥ 2% names, only 16 (5%) had a material filing in the window from 27-Nov 15:30 to 30-Nov 09:08 IST. Among liquid names (auction ≥ ₹1 Cr) the share was 3 of 14 (21%). This is one session, not a rate.
+  - TECHM (−49.8%, bonus 1:1) and INTERARCH (−79.7%, split 10→2) were ex-date artefacts, so a corporate-action adjustment is mandatory.
+- **Design:**
+  - Reason tiers T0 (mechanical), T1 (filed), T1b (deal), T2 (sector cluster), T3 (inferred cue), each labelled on the card. The LLM may only rephrase a T0/T1 row and never originates a reason. "No reason on record" is an explicit state.
+  - A closed-vocabulary `impact_graph`: driver, event, symbol, sector and theme nodes, with de-duplication by source key and by (IST date, driver).
+  - Placement: Home → What moved today.
+  - A 07:00 ET daily capture job, which is DST-proof and avoids the parked plan's IST/local time mix-up.
+  - The filings window must use the IST date.
+  - New DBs need a `retention.RULES` class (b) entry, because a missed auction is unrecoverable.
+- **Measurement:** whether filed gaps hold better than unexplained ones can be backfilled from bhavcopy OPEN plus the dated filings stream.
+- Awaiting user approval and answers to 6 open questions. No code was written and nothing was committed.
+
 ## [2026-11-29] remove | multibagger_candidates.py and promoter_profit_surprise.py deleted
 - Both were screener.in-cookie-gated CLI scripts whose only desk entry point was the Other Screeners page, removed earlier today. Nothing imported them and no scheduler job ran them.
 - `test_out_paths.py` no longer checks them. Comments in `sector_rotation.py`, `value_screen.py` and `multibagger_cardinality.py` updated; `multibagger_cardinality` and `value_screen` still stand on their own.
