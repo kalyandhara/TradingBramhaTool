@@ -21,6 +21,9 @@ import stock_compare_metrics as scm
 # Symbol directory for auto-resolve on the Stock A / Stock B boxes
 import symbol_directory as symdir
 
+# report_style primitives (tb-card fence, tb-micro labels, etc.)
+import report_style as rs
+
 QUICK_COMPARE = [
     ("RELIANCE vs TCS", "RELIANCE.NS", "TCS.NS"),
     ("HDFC vs ICICI BANK", "HDFCBANK.NS", "ICICIBANK.NS"),
