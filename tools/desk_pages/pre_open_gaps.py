@@ -19,6 +19,8 @@ from urllib.parse import quote
 
 import pandas as pd
 
+from desk_pages import band_title
+
 FINAL_AFTER = time(9, 8)
 FOOTER = ("Reasons are filings, corporate actions, deals or sector clusters on record — "
           "a reason on record is not proof of cause. No reason is model-generated. "
@@ -46,6 +48,32 @@ def safe_url(url) -> str | None:
     if not u or urlsplit(u).scheme.lower() not in ("http", "https"):
         return None
     return quote(u, safe=":/?#&=%.,~@!$'*+;-_")
+
+
+def _spark_png(closes: list[float] | None) -> str | None:
+    """Inline overlay sparkline data URI from stored closes — no live fetch.
+
+    Mirrors dashboard_app.py:4966: a 2.0x0.5 in line chart of the closes,
+    latest point as a dot, axes off, transparent PNG data URI. Returns None
+    when there are too few points to draw.
+    """
+    if not closes or len(closes) < 2:
+        return None
+    import base64, io
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(2.0, 0.5), dpi=100)
+    ax.plot(closes, color="#2c7fb8", linewidth=1.0)
+    ax.scatter([len(closes) - 1], [float(closes[-1])], color="#2c7fb8", s=14,
+               zorder=3)
+    ax.axis("off")
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=100, transparent=True, pad_inches=0.02)
+    plt.close(fig)
+    return ("data:image/png;base64,"
+            + base64.b64encode(buf.getvalue()).decode())
 
 
 @dataclass
@@ -176,20 +204,27 @@ def card_text(m: CardModel) -> str:
     return "\n".join(out)
 
 
-def _rows(st, rows: list[dict]) -> None:
+def _rows(st, rows: list[dict], sparks: dict | None = None) -> None:
+    if sparks is None:
+        import watch_rail as _wr
+        sparks = _wr.read_sparks()
     for r in rows:
-        c = st.columns([1.3, 4.2, 0.8, 0.9, 0.9, 0.9, 1.0], vertical_alignment="center")
-        c[0].markdown(f"**[{md_escape(r['symbol'])}]({r['link']})**")
+        c = st.columns([0.5, 1.25, 3.9, 0.72, 0.8, 0.8, 0.8, 0.9],
+                       vertical_alignment="center")
+        spark_uri = sparks.get(r["symbol"]) if sparks else None
+        if spark_uri:
+            c[0].image(spark_uri, width=70)
+        c[1].markdown(f"**[{md_escape(r['symbol'])}]({r['link']})**")
         reason = r["badge"] + (f" {md_escape(r['text'])}" if r["text"] else "")
         url = safe_url(r["url"])
         if url:
             reason += f" [↗]({url})"
-        c[1].markdown(reason)
-        c[2].markdown(f":{'green' if r['gap'] > 0 else 'red'}[**{_pct(r['gap'])}**]")
-        c[3].caption(r["auction_cr"])
-        c[4].caption(r["to_avg_cr"])
-        c[5].caption(r["mcap_cr"])
-        c[6].caption(r["day"])
+        c[2].markdown(reason)
+        c[3].markdown(f":{'green' if r['gap'] > 0 else 'red'}[**{_pct(r['gap'])}**]")
+        c[4].caption(r["auction_cr"])
+        c[5].caption(r["to_avg_cr"])
+        c[6].caption(r["mcap_cr"])
+        c[7].caption(r["day"])
 
 
 def render() -> None:
@@ -226,13 +261,25 @@ def render() -> None:
         kind, text = m.state
         colour = "orange" if kind == "INDICATIVE" else "gray"
         st.caption(f":{colour}[{text}] · {m.subtitle}")
-        hdr = st.columns([1.3, 4.2, 0.8, 0.9, 0.9, 0.9, 1.0])
-        for c, h in zip(hdr, ("Symbol", "Reason", "Gap", "Auction ₹Cr", "T/O avg ₹Cr", "MCap ₹Cr", "Day")):
+        import watch_rail as _wr
+        sparks = _wr.read_sparks()
+        hdr = st.columns([0.5, 1.25, 3.9, 0.72, 0.8, 0.8, 0.8, 0.9])
+        for c, h in zip(hdr, ("", "Symbol", "Reason", "Gap", "Auction ₹Cr", "T/O avg ₹Cr", "MCap ₹Cr", "Day")):
             c.caption(f"**{h}**")
-        st.markdown(f"**▲ Gapping up ({len(m.up)})**")
-        _rows(st, m.up)
-        st.markdown(f"**▼ Gapping down ({len(m.down)})**")
-        _rows(st, m.down)
-        for e in m.ex_date:
-            st.caption(f"ⓘ **{md_escape(e['symbol'])}** — {md_escape(e['text'])}")
+        with st.container(border=True):
+            band_title(f"Gapping up ({len(m.up)})")
+            if m.up:
+                _rows(st, m.up, sparks)
+            else:
+                st.caption("None")
+        with st.container(border=True):
+            band_title(f"Gapping down ({len(m.down)})")
+            if m.down:
+                _rows(st, m.down, sparks)
+            else:
+                st.caption("None")
+        with st.container(border=True):
+            band_title("Ex-date · corporate actions")
+            for e in m.ex_date:
+                st.caption(f"ⓘ **{md_escape(e['symbol'])}** — {md_escape(e['text'])}")
         st.caption(f"{m.footer_counts}  \n{FOOTER}")
