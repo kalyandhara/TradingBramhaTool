@@ -263,9 +263,18 @@ def _render_body() -> None:
     b_fund = _fundamentals(b_sym) if b_sym else {}
 
     # ── recorded metrics table (parallel A / B columns) ───────────
-    st.markdown("### Recorded metrics")
-    st.caption("Historical measurements from the latest available data — "
-               "these do not predict future returns.")
+    st.markdown(
+        rs.card(
+            '<div style="display:flex;flex-direction:column;gap:6px;">'
+            '<div class="tb-micro" style="margin-top:2px;">Recorded metrics</div>'
+            '<div class="tb-micro" style="color:var(--tb-text-muted);font-size:10px;">'
+            'Historical measurements from the latest available data — '
+            'these do not predict future returns.</div>'
+            '</div>',
+            title="Recorded metrics",
+        ),
+        unsafe_allow_html=True,
+    )
 
     metric_defs = [
         ("Sector", lambda m, f: (f.get("sector") if f else None) or (m.get("Sector") if m else None), "{}"),
@@ -302,7 +311,17 @@ def _render_body() -> None:
     )
 
     # ── fundamentals strip (per stock) ────────────────────────────
-    st.markdown("### Fundamentals")
+    st.markdown(
+        rs.card(
+            '<div class="tb-sec" style="margin-top:2px;">Fundamentals</div>'
+            '<div style="display:flex;flex-direction:column;gap:6px;">'
+            '<div class="tb-micro" style="color:var(--tb-text-muted);font-size:10px;">'
+            'Sector / industry / market-cap band, plus P/E · ROE · D/E from yfinance.</div>'
+            '</div>',
+            title="Fundamentals",
+        ),
+        unsafe_allow_html=True,
+    )
     f1, f2 = st.columns(2)
     with f1:
         _render_stock_card(a_sym, a_bar_rows, a_fund)
@@ -310,7 +329,17 @@ def _render_body() -> None:
         _render_stock_card(b_sym, b_bar_rows, b_fund)
 
     # ── pattern context: 52W range ────────────────────────────────
-    st.markdown("### Pattern context — 52-week range")
+    st.markdown(
+        rs.card(
+            '<div class="tb-sec" style="margin-top:2px;">Pattern context — 52-week range</div>'
+            '<div style="display:flex;flex-direction:column;gap:6px;">'
+            '<div class="tb-micro" style="color:var(--tb-text-muted);font-size:10px;">'
+            '52W low / high / close from the last 252 bars (needs ≥252 bars).</div>'
+            '</div>',
+            title="Pattern context — 52-week range",
+        ),
+        unsafe_allow_html=True,
+    )
     p1, p2 = st.columns(2)
     with p1:
         _range_card(a_sym, a_bar_rows)
@@ -318,7 +347,17 @@ def _render_body() -> None:
         _range_card(b_sym, b_bar_rows)
 
     # ── price action panel ────────────────────────────────────────
-    st.markdown("### Price action")
+    st.markdown(
+        rs.card(
+            '<div class="tb-sec" style="margin-top:2px;">Price action</div>'
+            '<div style="display:flex;flex-direction:column;gap:6px;">'
+            '<div class="tb-micro" style="color:var(--tb-text-muted);font-size:10px;">'
+            'Plotly candles with optional EMA 20/50/200, volume bars, RSI toggle.</div>'
+            '</div>',
+            title="Price action",
+        ),
+        unsafe_allow_html=True,
+    )
     rng = st.selectbox("Range", ["1M", "3M", "6M", "1Y"], index=2, key="sc_range")
     intv = st.selectbox("Interval", ["D", "W", "M"], index=0, key="sc_intv")
     show_vol = st.checkbox("Volume", value=True, key="sc_vol")

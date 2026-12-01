@@ -3220,7 +3220,10 @@ _ov_cards = [
         "active alerts firing",
         tone="warn" if triggered_count else "neutral"),
 ]
-_slots = dpages.home_header(_ov_cards, current_page == "Home")
+_slots = dpages.home_header(
+    [] if current_page == "Stock Comparison" else _ov_cards,
+    current_page == "Home",
+)
 
 # ── Regime + today's verdict — ONE card ───────────────────────────────────────
 _show_regime = current_page == "Home"
