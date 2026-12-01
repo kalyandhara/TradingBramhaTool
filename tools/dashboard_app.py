@@ -1084,7 +1084,7 @@ def _symbol_jump_from_box() -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 PAGE_GROUPS = {
     "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Scanner Hub",
-                         "Breakout Scans", "High-Growth Screener", "SVP Structure"],
+                         "Breakout Scans", "High-Growth Screener", "SVP Structure", "Swing Edge Dashboard"],
     "Market Intel":     ["Market Health", "Indices Overview", "Stock Comparison", "Market Sentiment", "India Market Intel", "OI Momentum"],
     "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
     "Portfolio & Risk": ["Portfolio", "Watchlist", "Alerts", "Recommendation Audit"],
@@ -1106,6 +1106,7 @@ PAGE_BLURBS = {
     # 46 -- stale since whenever the 25th shipped, and sitting one hover away
     # from a Home tile that counts the registry correctly (B-79).
     "Scanner Hub":          f"SIGNAL · {len(sc.SCANNERS)} pattern scanners, run on any universe",
+    "Swing Edge Dashboard": "PRESENTATION · SwingEdge-style my-dashboard shell: header strip, left scanner sidebar, 3-column result card grid",
     "Breakout Scans":       "SCAN · New-high breakout feeds — yfinance 6M–10Y or TradingView",
     "High-Growth Screener": "SCAN · Quality growth names on ROE / ROCE / OPM floors",
     "SVP Structure":        "SIGNAL (bystander) · Volume-profile structure — not in the shortlist ranking",

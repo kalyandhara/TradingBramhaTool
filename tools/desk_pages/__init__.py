@@ -63,6 +63,7 @@ PAGES: dict[str, str] = {
     "SVP Structure": "svp_structure",
     "Scheduler Hub": "scheduler_hub",
     "Screener": "screener",
+    "Swing Edge Dashboard": "swingedge_dashboard",
     "Pipeline Log": "pipeline_log",
     "Portfolio": "portfolio",
     "Delete Funnel": "delete_funnel",
