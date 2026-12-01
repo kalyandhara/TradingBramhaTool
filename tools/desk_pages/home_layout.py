@@ -430,8 +430,18 @@ def render_rail(db, search_options: str = "") -> None:
                 if n != st.session_state.get("_home_rail_filter_n"):
                     st.session_state["_home_rail_filter_n"] = n
                     st.session_state["home_rail_q"] = str(picked_q["symbol"]).upper()
+                    st.session_state["_home_rail_q_src"] = source
                     st.rerun()
-            query = st.session_state.get("home_rail_q", "")
+            # The box redraws empty after a pick, so the active filter is shown as
+            # a chip that clears it, and it is dropped when the list changes.
+            query = wr.rail_filter(st.session_state.get("home_rail_q", ""), source,
+                                   st.session_state.get("_home_rail_q_src"))
+            if not query:
+                st.session_state.pop("home_rail_q", None)
+            elif st.button(wr.filter_chip_label(query), key="home_rail_q_clear",
+                           help="Clear the filter and show the whole list"):
+                st.session_state.pop("home_rail_q", None)
+                st.rerun()
         else:
             # Component unavailable or no directory: plain editable box.
             query = st.text_input("Filter", key="home_rail_q", placeholder="Filter TCS",
