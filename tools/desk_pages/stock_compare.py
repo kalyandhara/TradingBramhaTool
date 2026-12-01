@@ -201,21 +201,18 @@ def _render_body() -> None:
         st.caption(f"Resolved {b_raw} → {b_resolved}")
 
     # Ambiguous auto-resolve matches — offer picks like Home's search
-    _sc_slot, _sc_matches = st.session_state.get("sc_matches", (None, []))
-    if _sc_matches:
-        st.caption(f"No exact NSE ticker for **{_sc_slot.split('_')[-1].upper()}** — "
-                   f"{len(_sc_matches)} match{'es' if len(_sc_matches) != 1 else ''}:")
-        _mc = st.columns(min(len(_sc_matches), 4))
-        for _mi, _m in enumerate(_sc_matches):
+    for _slot, _matches in (("sc_a", a_matches), ("sc_b", b_matches)):
+        if not _matches:
+            continue
+        st.caption(f"No exact NSE ticker for **Stock {_slot[-1].upper()}** — "
+                   f"{len(_matches)} match{'es' if len(_matches) != 1 else ''}:")
+        _mc = st.columns(min(len(_matches), 4))
+        for _mi, _m in enumerate(_matches):
             with _mc[_mi % 4]:
-                if st.button(_m.get("display", _m.get("symbol")), key=f"sc_match_{_mi}",
+                if st.button(_m.get("display", _m.get("symbol")), key=f"sc_match_{_slot}_{_mi}",
                              width="stretch", help=_m.get("name") or _m.get("symbol")):
-                    st.session_state["sc_pending_match"] = (_sc_slot, _m["symbol"])
-                    st.session_state.pop("sc_matches", None)
+                    st.session_state["sc_pending_match"] = (_slot, _m["symbol"])
                     st.rerun()
-        if st.button("✕ Dismiss", key="sc_match_clear"):
-            st.session_state.pop("sc_matches", None)
-            st.rerun()
 
     if c3.button("Swap A ↔ B", key="sc_swap", use_container_width=True):
         st.session_state["sc_pending_swap"] = True
