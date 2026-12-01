@@ -144,7 +144,7 @@ def _render_body() -> None:
         unsafe_allow_html=True,
     )
 
-    # ── Before widgets: apply pending actions (swap / pill / match) ──
+    # ── Before widgets: apply pending actions (swap / pill / match / resolve) ──
     # Streamlit forbids modifying a session_state key after its widget key has
     # been instantiated in the same run, so all mutations to sc_a/sc_b must
     # happen here, before the text_inputs are created. Button handlers below
@@ -162,16 +162,30 @@ def _render_body() -> None:
         _slot, _sym = _pending_match
         st.session_state[_slot] = _sym
 
+    # Auto-resolve from textbox on_change (same style as ribbon top-right search).
+    # The callback stores (raw, resolved, matches); here we apply them before the
+    # widgets are instantiated, so the box text updates on the very next run.
+    for _slot in ("sc_a", "sc_b"):
+        _pending = st.session_state.pop(f"sc_pending_resolve_{_slot}", None)
+        if _pending is None:
+            continue
+        _raw, _resolved, _matches = _pending
+        if _resolved != _raw:
+            st.session_state[_slot] = _resolved
+            st.session_state["sc_show_resolve_caption"] = (_slot, _raw, _resolved)
+        if _matches:
+            st.session_state["sc_pending_matches"] = (_slot, _matches)
+
     # ── selector row ──────────────────────────────────────────────
     c1, c2, c3 = st.columns([2, 2, 1])
 
-    def _resolve(raw: str) -> tuple[str, list[dict]]:
-        """Auto-resolve a typed prefix to an exact NSE ticker (Home-search style).
+    def _resolve_raw(raw: str) -> tuple[str, list[dict]]:
+        """Resolve raw input to an exact NSE ticker (Home-search style).
 
         Returns (resolved_symbol, matches). resolved_symbol is the exact ticker
         when there's an unambiguous hit, otherwise the raw input. matches holds
         the candidate list when ambiguous (len > 1), empty otherwise.
-        Never modifies session_state — callers apply results after widgets exist.
+        Never modifies session_state.
         """
         sym = raw.strip().upper().replace(".NS", "")
         if not sym:
@@ -187,23 +201,31 @@ def _render_body() -> None:
             return matches[0]["symbol"], []
         return raw, matches  # ambiguous: let the user pick
 
-    a_raw = c1.text_input("Stock A", key="sc_a", placeholder="e.g. RELIANCE.NS")
-    b_raw = c2.text_input("Stock B", key="sc_b", placeholder="e.g. TCS.NS")
+    def _on_resolve_a() -> None:
+        _raw = st.session_state.get("sc_a", "")
+        _resolved, _matches = _resolve_raw(_raw)
+        st.session_state["sc_pending_resolve_a"] = (_raw, _resolved, _matches)
 
-    # Auto-resolve both slots. Results live in local vars; we never touch
-    # st.session_state.sc_a/sc_b after the widgets above were created.
-    a_resolved, a_matches = _resolve(a_raw)
-    b_resolved, b_matches = _resolve(b_raw)
+    def _on_resolve_b() -> None:
+        _raw = st.session_state.get("sc_b", "")
+        _resolved, _matches = _resolve_raw(_raw)
+        st.session_state["sc_pending_resolve_b"] = (_raw, _resolved, _matches)
 
-    if a_resolved != a_raw:
-        st.caption(f"Resolved {a_raw} → {a_resolved}")
-    if b_resolved != b_raw:
-        st.caption(f"Resolved {b_raw} → {b_resolved}")
+    a_raw = c1.text_input("Stock A", key="sc_a", placeholder="e.g. RELIANCE.NS",
+                          on_change=_on_resolve_a)
+    b_raw = c2.text_input("Stock B", key="sc_b", placeholder="e.g. TCS.NS",
+                          on_change=_on_resolve_b)
+
+    # Caption: shown once, right after a successful auto-resolve.
+    _show_caption = st.session_state.pop("sc_show_resolve_caption", None)
+    if _show_caption:
+        _slot, _raw, _resolved = _show_caption
+        st.caption(f"Resolved {_raw} → {_resolved}")
 
     # Ambiguous auto-resolve matches — offer picks like Home's search
-    for _slot, _matches in (("sc_a", a_matches), ("sc_b", b_matches)):
-        if not _matches:
-            continue
+    _pending_matches = st.session_state.pop("sc_pending_matches", None)
+    if _pending_matches:
+        _slot, _matches = _pending_matches
         st.caption(f"No exact NSE ticker for **Stock {_slot[-1].upper()}** — "
                    f"{len(_matches)} match{'es' if len(_matches) != 1 else ''}:")
         _mc = st.columns(min(len(_matches), 4))
@@ -225,8 +247,8 @@ def _render_body() -> None:
             st.session_state["sc_pending_pill"] = (sa, sb)
             st.rerun()
 
-    a_sym = (a_resolved or "").strip().upper()
-    b_sym = (b_resolved or "").strip().upper()
+    a_sym = (a_raw or "").strip().upper()
+    b_sym = (b_raw or "").strip().upper()
 
     if not a_sym and not b_sym:
         st.info("Enter two symbols to compare.")
