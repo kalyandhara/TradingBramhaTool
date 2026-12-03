@@ -119,6 +119,9 @@ RULES: tuple[Rule, ...] = (
         note="rec_audit_job rebuilds from ALL of the first four every night"),
     Rule("b-preopen", "b", "keep", ("db:preopen.db:*",),
          note="NSE serves only the latest auction; a missed day is unrecoverable"),
+    Rule("b-history-tables", "b", "keep", (
+        "db:trading_bramha.db:sector_dim", "db:trading_bramha.db:red_flag_eval"),
+        note="SCD2 sector history; flag first_seen/duration are computed from every past row"),
     # ── (c) runtime history ──────────────────────────────────────────────────
     Rule("c-scanner-snapshots", "c", "gzip_then_delete",
          ("cache:scanner_daily_*.json",), gzip_days=14, days=365,
