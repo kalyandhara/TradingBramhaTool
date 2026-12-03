@@ -17,9 +17,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from urllib.parse import quote
 
+import html as _html
+from pathlib import Path
+
 import pandas as pd
 
-from desk_pages import band_title
+import report_style as rs
 
 FINAL_AFTER = time(9, 8)
 FOOTER = ("Reasons are filings, corporate actions, deals or sector clusters on record — "
@@ -34,11 +37,29 @@ _BADGE_TEXT = re.compile(r":\w+-badge\[([^\]]*)\]")
 #: subjects are written by companies, not by this desk: escaped so a filing cannot
 #: inject a link, a fake badge (:green-badge[…]), LaTeX ($…$) or emphasis.
 _MD_SPECIAL = re.compile(r"([\\`*_\[\]()#+\-!:<>|~${}])")
+#: Badge colour → pill foreground. CLUSTER's violet has no report_style token;
+#: #6d28d9 reads 7.1:1 on white, 7.0:1 on the cream surface (AA is 4.5).
+_PILL_FG = {"orange": rs.TOKENS["accent"], "green": rs.TOKENS["good"],
+            "blue": rs.TOKENS["info"], "violet": "#6d28d9", "gray": rs.TOKENS["absent"]}
+_BADGE_PARTS = re.compile(r":(\w+)-badge\[([^\]]*)\]")
+_SPARK_COLOUR = rs.TOKENS["info"]
+#: Beyond html.escape: entities for the characters Streamlit's markdown layer
+#: would otherwise act on ($…$ LaTeX, :x-badge[…] directives, emphasis).
+_HTML_EXTRA = str.maketrans({"$": "&#36;", ":": "&#58;", "[": "&#91;", "]": "&#93;",
+                             "*": "&#42;", "_": "&#95;", "`": "&#96;", "\\": "&#92;",
+                             "~": "&#126;"})
 
 
 def md_escape(text) -> str:
     """Backslash-escape every Markdown/Streamlit-directive character."""
     return _MD_SPECIAL.sub(r"\\\1", str(text or ""))
+
+
+def html_escape(text) -> str:
+    """HTML-escape company-written text for the gaps table: tags, quotes and the
+    markdown/directive characters all become entities, so a filing can inject
+    neither markup nor a fake badge, link or LaTeX."""
+    return _html.escape(str(text or ""), quote=True).translate(_HTML_EXTRA)
 
 
 def safe_url(url) -> str | None:
@@ -50,30 +71,24 @@ def safe_url(url) -> str | None:
     return quote(u, safe=":/?#&=%.,~@!$'*+;-_")
 
 
-def _spark_png(closes: list[float] | None) -> str | None:
-    """Inline overlay sparkline data URI from stored closes — no live fetch.
-
-    Mirrors dashboard_app.py:4966: a 2.0x0.5 in line chart of the closes,
-    latest point as a dot, axes off, transparent PNG data URI. Returns None
-    when there are too few points to draw.
-    """
-    if not closes or len(closes) < 2:
-        return None
-    import base64, io
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(figsize=(2.0, 0.5), dpi=100)
-    ax.plot(closes, color="#2c7fb8", linewidth=1.0)
-    ax.scatter([len(closes) - 1], [float(closes[-1])], color="#2c7fb8", s=14,
-               zorder=3)
-    ax.axis("off")
-    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=100, transparent=True, pad_inches=0.02)
-    plt.close(fig)
-    return ("data:image/png;base64,"
-            + base64.b64encode(buf.getvalue()).decode())
+def spark_svg(closes: list[float] | None, *, w: int = 64, h: int = 18) -> str:
+    """Inline SVG sparkline from stored closes (watch_rail.read_sparks) — no live
+    fetch, no matplotlib. Empty string when there are too few points, so the
+    cell renders blank rather than a broken image."""
+    vals = [float(v) for v in (closes or []) if _isnum(v)]
+    if len(vals) < 2:
+        return ""
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1.0
+    step = (w - 4) / (len(vals) - 1)
+    pts = [(2 + i * step, 2 + (h - 4) * (1 - (v - lo) / span)) for i, v in enumerate(vals)]
+    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    cx, cy = pts[-1]
+    colour = _SPARK_COLOUR
+    return (f'<svg class="pog-spark" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+            f'aria-hidden="true"><polyline points="{line}" fill="none" stroke="{colour}" '
+            f'stroke-width="1.2" stroke-linejoin="round"/>'
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="1.8" fill="{colour}"/></svg>')
 
 
 @dataclass
@@ -204,27 +219,191 @@ def card_text(m: CardModel) -> str:
     return "\n".join(out)
 
 
-def _rows(st, rows: list[dict], sparks: dict | None = None) -> None:
-    if sparks is None:
-        import watch_rail as _wr
-        sparks = _wr.read_sparks()
-    for r in rows:
-        c = st.columns([0.5, 1.25, 3.9, 0.72, 0.8, 0.8, 0.8, 0.9],
-                       vertical_alignment="center")
-        spark_uri = sparks.get(r["symbol"]) if sparks else None
-        if spark_uri:
-            c[0].image(spark_uri, width=70)
-        c[1].markdown(f"**[{md_escape(r['symbol'])}]({r['link']})**")
-        reason = r["badge"] + (f" {md_escape(r['text'])}" if r["text"] else "")
-        url = safe_url(r["url"])
-        if url:
-            reason += f" [↗]({url})"
-        c[2].markdown(reason)
-        c[3].markdown(f":{'green' if r['gap'] > 0 else 'red'}[**{_pct(r['gap'])}**]")
-        c[4].caption(r["auction_cr"])
-        c[5].caption(r["to_avg_cr"])
-        c[6].caption(r["mcap_cr"])
-        c[7].caption(r["day"])
+_COLS = (("Symbol", "sym", "148px"), ("", "spark", "72px"), ("Gap", "num", "92px"),
+         ("Reason", "reason", "auto"), ("Auction ₹Cr", "num", "92px"),
+         ("T/O avg ₹Cr", "num", "92px"), ("MCap ₹Cr", "num", "96px"), ("Day", "day", "96px"))
+
+
+def table_css() -> str:
+    """The gaps table's <style> block. Mount it in its OWN st.markdown call: the
+    desk's global CSS hides any markdown container that holds a <style>, so a
+    table sharing that block would be hidden with it."""
+    t = rs.TOKENS
+    return (
+        "<style>"
+        f".pog{{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13.5px;"
+        f"font-family:{rs.SANS};color:{t['text']};margin:2px 0 6px}}"
+        f".pog th{{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;"
+        f"color:{t['text_muted']};text-align:left;padding:6px 8px;"
+        f"border-bottom:1px solid {t['border_strong']};white-space:nowrap;background:{t['surface_alt']}}}"
+        f".pog td{{padding:4px 8px;height:30px;border-bottom:1px solid {t['border']};"
+        "vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+        "line-height:18px}"
+        ".pog th,.pog td{border-left:none;border-right:none;border-top:none}"
+        ".pog th.num,.pog td.num{text-align:right}"
+        f".pog td.num{{font-family:{rs.MONO};font-variant-numeric:tabular-nums;"
+        f"color:{t['text_muted']};font-size:12.5px}}"
+        f".pog td.na{{color:{t['absent']};opacity:.7}}"
+        f".pog td.day{{color:{t['text_muted']};font-size:12.5px}}"
+        f".pog tr.row:hover td{{background:{t['surface_alt']}}}"
+        f".pog a.sym{{font-weight:700;color:{t['info']};text-decoration:none}}"
+        ".pog a.sym:hover{text-decoration:underline}"
+        ".pog a.chartbtn{margin-left:6px;text-decoration:none;font-size:12px;opacity:.45;"
+        "filter:grayscale(1)}"
+        ".pog a.chartbtn:hover,.pog tr.row:hover a.chartbtn{opacity:1;filter:none}"
+        f".pog a.src{{color:{t['info']};text-decoration:none;margin-left:4px}}"
+        ".pog td.spark{padding:0 4px;line-height:0}"
+        ".pog .pill{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.04em;"
+        "text-transform:uppercase;padding:1px 6px;border:1px solid currentColor;"
+        "border-radius:999px;margin-right:6px;line-height:16px;vertical-align:1px}"
+        ".pog .pill.none{border-style:dashed;font-weight:500;text-transform:none;letter-spacing:0}"
+        f".pog .rtext{{color:{t['text_body']}}}"
+        ".pog td.gap{text-align:right;padding-right:10px}"
+        f".pog .chip{{display:inline-block;min-width:58px;text-align:right;font-family:{rs.MONO};"
+        "font-variant-numeric:tabular-nums;font-weight:700;font-size:12.5px;padding:1px 6px;"
+        "border-radius:4px;line-height:17px}"
+        ".pog .bar{height:2px;border-radius:1px;margin:1px 0 0 auto;opacity:.55}"
+        ".pog tr.grp td{height:24px;padding:3px 8px;font-size:11px;font-weight:700;"
+        "letter-spacing:.08em;text-transform:uppercase;border-bottom:none}"
+        f".pog tr.grp.up td{{background:{t['good_soft']};color:{t['good']}}}"
+        f".pog tr.grp.down td{{background:{t['risk_soft']};color:{t['risk']}}}"
+        f".pog tr.grp.ex td{{background:{t['accent_soft']};color:{t['accent']}}}"
+        f".pog tr.empty td{{color:{t['absent']};font-style:italic}}"
+        f".pog td.extext{{color:{t['text_body']}}}"
+        "</style>")
+
+
+def _pills(badge: str) -> str:
+    out = []
+    for colour, label in _BADGE_PARTS.findall(badge or ""):
+        fg = _PILL_FG.get(colour, rs.TOKENS["absent"])
+        if label == "NO REASON ON RECORD":
+            out.append(f'<span class="pill none" style="color:{fg}">— none on record</span>')
+        else:
+            out.append(f'<span class="pill" style="color:{fg}">'
+                       f'{html_escape(label.replace("_", " "))}</span>')
+    return "".join(out)
+
+
+def _num_td(v: str) -> str:
+    return f'<td class="num na">{_DASH}</td>' if v == _DASH else f'<td class="num">{html_escape(v)}</td>'
+
+
+def _row_html(r: dict, spark: dict, gmax: float, with_spark: bool) -> str:
+    sym = html_escape(r["symbol"])
+    link = html_escape(r["link"])
+    up = r["gap"] > 0
+    fg, bg = rs.tone_colors("good" if up else "risk")
+    width = 100.0 * abs(r["gap"]) / gmax if gmax else 0.0
+    gap = (f'<span class="chip" style="color:{fg};background:{bg}">{html_escape(_pct(r["gap"]))}</span>'
+           f'<div class="bar" style="width:{width:.0f}%;max-width:58px;background:{fg}"></div>')
+    text = r["text"] or ""
+    url = safe_url(r["url"])
+    reason = _pills(r["badge"])
+    if text:
+        reason += f'<span class="rtext">{html_escape(text)}</span>'
+    if url:
+        reason += (f'<a class="src" href="{html_escape(url)}" target="_blank" '
+                   f'rel="noopener noreferrer" title="Open the filing">↗</a>')
+    tip = f' title="{html_escape(text)}"' if text else ""
+    return ('<tr class="row">'
+            f'<td class="symcell"><a class="sym" href="{link}" target="_self" '
+            f'data-chart="{html_escape(_chart_symbol(r["symbol"]))}" '
+            f'data-gap="{html_escape(_pct(r["gap"]))}">{sym}</a>{_chart_btn(r["symbol"])}</td>'
+            + (f'<td class="spark">{spark[r["symbol"]]}</td>' if with_spark else "")
+            + f'<td class="gap">{gap}</td>'
+            f'<td class="reason"{tip}>{reason}</td>'
+            f'{_num_td(r["auction_cr"])}{_num_td(r["to_avg_cr"])}{_num_td(r["mcap_cr"])}'
+            f'<td class="day">{html_escape(r["day"])}</td></tr>')
+
+
+def _chart_btn(sym) -> str:
+    """📈 → the desk's chart tool (:5001) in the one reused `tb_chart_tool`
+    window, as the watch_rail tables do. A plain link (works without script);
+    gap_hover.js upgrades the click to the sized popup."""
+    import ui_tables as uit
+    url = safe_url(uit.chart_url(sym))
+    if not url:
+        return ""
+    return (f'<a class="chartbtn" href="{html_escape(url)}" target="tb_chart_tool" '
+            'title="Open in the chart tool (new window)" aria-label="Open chart">&#x1F4C8;</a>')
+
+
+def _chart_symbol(sym) -> str:
+    """The :5001 chart server's ticker (bare NSE name → `.NS`), as watch_rail."""
+    import watch_rail as _wr
+    return _wr.chart_symbol(sym)
+
+
+#: The hover chart script (B-180 card for this table), injected once per page.
+_HOVER_JS = Path(__file__).resolve().parent.parent / "components" / "gap_hover.js"
+
+
+def hover_bridge_html(cfg: dict, js: str) -> str:
+    """The zero-height component body that installs `gap_hover.js` in the parent
+    page (once — the script guards itself) and refreshes its config every run.
+    The JS and config travel as JSON literals, never spliced as raw text."""
+    import json
+    payload = json.dumps({"cfg": cfg, "js": js}).replace("</", r"<\/")
+    return ("<script>(function(){var d=" + payload + ";var P=window.parent;"
+            "P.__tbGapHoverCfg=d.cfg;"
+            "if(!P.document.getElementById('tb-gap-hover-js')){"
+            "var s=P.document.createElement('script');s.id='tb-gap-hover-js';"
+            "s.textContent=d.js;P.document.head.appendChild(s);}})();</script>")
+
+
+def hover_bridge() -> None:
+    """Mount the hover chart for the gaps table. Silent no-op when the script
+    file is missing — the table still works, just without the overlay."""
+    import streamlit as st
+    import streamlit.components.v1 as components
+    import ui_tables as uit
+    try:
+        js = _HOVER_JS.read_text(encoding="utf-8")
+    except OSError:
+        return
+    t = rs.TOKENS
+    cfg = {"chart_api": "http://localhost:5001/api/ohlcv",
+           "analyze_base": uit.DASHBOARD_BASE + "/?nav=analyze&symbol=",
+           "good": rs.tone_colors("good")[0], "risk": rs.tone_colors("risk")[0],
+           "theme": {"surface": t["surface"], "border": t["border"], "text": t["text"],
+                     "muted": t["text_muted"], "link": t["info"], "grid": t["surface_alt"],
+                     "sma20": t["info"], "sma50": t["accent"]}}
+    components.html(hover_bridge_html(cfg, js), height=0)
+
+
+def table_html(m: CardModel, sparks: dict | None = None) -> str:
+    """The whole gaps table as one HTML string: aligned header, tinted group
+    divider rows (▲ up / ▼ down / ⓘ ex-date, the last only when non-empty) and
+    compact rows. Every company-written string goes through `html_escape`;
+    links through `safe_url`. Pure — tested in test_pre_open_gaps.py."""
+    sparks = sparks or {}
+    rows_all = m.up + m.down
+    spark = {r["symbol"]: spark_svg(sparks.get(r["symbol"])) for r in rows_all}
+    cols = [c for c in _COLS if c[1] != "spark" or any(spark.values())]
+    n = len(cols)
+    gmax = max((abs(r["gap"]) for r in rows_all), default=0.0)
+    parts = ['<table class="pog"><colgroup>']
+    parts += [f'<col style="width:{w}">' if w != "auto" else "<col>" for _, _, w in cols]
+    parts.append("</colgroup><thead><tr>")
+    parts += [f'<th class="{cls}">{h}</th>' for h, cls, _ in cols]
+    parts.append("</tr></thead><tbody>")
+    for kind, arrow, label, rows in (("up", "▲", "Gapping up", m.up),
+                                     ("down", "▼", "Gapping down", m.down)):
+        parts.append(f'<tr class="grp {kind}"><td colspan="{n}">{arrow} {label} · {len(rows)}</td></tr>')
+        if rows:
+            parts += [_row_html(r, spark, gmax, n == len(_COLS)) for r in rows]
+        else:
+            parts.append(f'<tr class="empty"><td colspan="{n}">None</td></tr>')
+    if m.ex_date:
+        parts.append(f'<tr class="grp ex"><td colspan="{n}">ⓘ Ex-date · corporate actions · '
+                     f'{len(m.ex_date)}</td></tr>')
+        for e in m.ex_date:
+            parts.append(f'<tr class="row"><td><b>{html_escape(e["symbol"])}</b></td>'
+                         f'<td class="extext" colspan="{n - 1}" title="{html_escape(e["text"])}">'
+                         f'{html_escape(e["text"])}</td></tr>')
+    parts.append("</tbody></table>")
+    return "".join(parts)
 
 
 def render() -> None:
@@ -262,24 +441,8 @@ def render() -> None:
         colour = "orange" if kind == "INDICATIVE" else "gray"
         st.caption(f":{colour}[{text}] · {m.subtitle}")
         import watch_rail as _wr
-        sparks = _wr.read_sparks()
-        hdr = st.columns([0.5, 1.25, 3.9, 0.72, 0.8, 0.8, 0.8, 0.9])
-        for c, h in zip(hdr, ("", "Symbol", "Reason", "Gap", "Auction ₹Cr", "T/O avg ₹Cr", "MCap ₹Cr", "Day")):
-            c.caption(f"**{h}**")
-        with st.container(border=True):
-            band_title(f"Gapping up ({len(m.up)})")
-            if m.up:
-                _rows(st, m.up, sparks)
-            else:
-                st.caption("None")
-        with st.container(border=True):
-            band_title(f"Gapping down ({len(m.down)})")
-            if m.down:
-                _rows(st, m.down, sparks)
-            else:
-                st.caption("None")
-        with st.container(border=True):
-            band_title("Ex-date · corporate actions")
-            for e in m.ex_date:
-                st.caption(f"ⓘ **{md_escape(e['symbol'])}** — {md_escape(e['text'])}")
+        st.markdown(table_css(), unsafe_allow_html=True)
+        st.markdown(table_html(m, _wr.read_sparks()), unsafe_allow_html=True)
+        if m.up or m.down:
+            hover_bridge()
         st.caption(f"{m.footer_counts}  \n{FOOTER}")

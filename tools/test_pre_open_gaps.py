@@ -133,3 +133,104 @@ def test_run_error_note_only_when_the_day_had_an_error():
 
 def test_mounted_once_in_dashboard_app():
     assert APP_TEXT.count("dpages.home_preopen_gaps()") == 1
+
+
+# ── table_html: the restyled single-table render (2026-12-03) ────────────────
+from desk_pages.pre_open_gaps import html_escape, spark_svg, table_html  # noqa: E402
+
+
+def test_table_has_aligned_header_and_group_dividers():
+    h = table_html(m, {})
+    assert h.count("<table") == 1 and "<thead>" in h
+    assert "▲ Gapping up · 2" in h and "▼ Gapping down · 1" in h
+    assert "Auction ₹Cr" in h and "T/O avg ₹Cr" in h
+
+
+def test_table_keeps_meaning_no_reason_pill_and_filed_pill():
+    h = table_html(m, {})
+    assert "— none on record" in h and "FILED · ORDER WIN" in h
+    assert 'href="https&#58;//x/kec.pdf"' in h and 'target="_blank"' in h
+    assert 'href="?nav=analyze&amp;symbol=KEC"' in h
+
+
+def test_table_ex_date_group_only_when_present():
+    assert "Ex-date · corporate actions · 1" in table_html(m, {})
+    c = CARD[CARD.symbol != "TECHM"]
+    assert "Ex-date" not in table_html(card_model(c, REASONS, fo_only=False, now_ist=NOW), {})
+
+
+def test_table_empty_groups_render_none_row():
+    e = card_model(CARD.iloc[0:0], REASONS, fo_only=False, now_ist=NOW)
+    h = table_html(e, {})
+    assert h.count('<tr class="empty">') == 2 and "Ex-date" not in h
+
+
+def test_table_escapes_company_text():
+    c = CARD.copy()
+    c.loc[c.symbol == "KEC", "reason_text"] = '<script>x</script> :green-badge[FAKE] $x$ "q"'
+    h = table_html(card_model(c, REASONS, fo_only=False, now_ist=NOW), {})
+    assert "<script>" not in h and ":green-badge[" not in h and "$x$" not in h
+    assert "&lt;script&gt;" in h
+
+
+def test_table_drops_unsafe_url():
+    c = CARD.copy()
+    c.loc[c.symbol == "KEC", "reason_url"] = "javascript:alert(1)"
+    h = table_html(card_model(c, REASONS, fo_only=False, now_ist=NOW), {})
+    assert "javascript" not in h and 'class="src"' not in h
+
+
+def test_spark_only_when_closes_exist():
+    assert spark_svg(None) == "" and spark_svg([1.0]) == ""
+    assert spark_svg([1.0, 2.0, 1.5]).startswith("<svg")
+    h = table_html(m, {"KEC": [1.0, 2.0, 3.0]})
+    assert h.count("<svg") == 1
+
+
+def test_missing_numbers_render_dash_cell():
+    assert '<td class="num na">—</td>' in table_html(m, {})
+
+
+def test_html_escape_neutralises_markup():
+    s = html_escape('<b>x</b> [l](u) **e** $m$')
+    assert "<b>" not in s and "[l]" not in s and "**" not in s and "$m$" not in s
+
+
+def test_table_html_carries_no_style_block():
+    # The desk's global CSS hides any markdown container holding <style>.
+    from desk_pages.pre_open_gaps import table_css
+    assert "<style" not in table_html(m, {}) and table_css().startswith("<style>")
+
+
+def test_spark_column_dropped_when_no_row_has_a_line():
+    # No empty gutter: the spark column exists only if some row can draw one.
+    h = table_html(m, {})
+    assert 'class="spark"' not in h and h.count("<th class") == 7
+    h2 = table_html(m, {"KEC": [1.0, 2.0]})
+    assert h2.count("<th class") == 8 and h2.count('<td class="spark">') == 3
+
+
+# ── hover chart overlay (B-180 card for the gaps table) ─────────────────────
+def test_symbol_cells_carry_chart_symbol_for_hover():
+    h = table_html(m, {})
+    assert 'class="symcell"' in h and 'data-chart="KEC.NS"' in h and 'data-gap="+5.1%"' in h
+
+
+def test_hover_bridge_cannot_be_broken_out_of():
+    from desk_pages.pre_open_gaps import hover_bridge_html
+    h = hover_bridge_html({"chart_api": "x"}, "a</script><b>")
+    assert h.count("</script>") == 1 and h.endswith("</script>")
+    assert "tb-gap-hover-js" in h and "__tbGapHoverCfg" in h
+
+
+def test_hover_script_file_present():
+    js = (Path(__file__).parent / "components" / "gap_hover.js").read_text(encoding="utf-8")
+    # Delegates on the table's symbol cells, installs once, takes its API from cfg.
+    assert "table.pog td.symcell" in js and "__tbGapHoverInstalled" in js
+    assert "cfg().chart_api" in js
+
+
+def test_chart_tool_button_per_row():
+    h = table_html(m, {})
+    assert h.count('class="chartbtn"') == 3 and 'target="tb_chart_tool"' in h
+    assert "localhost&#58;5001/?symbol=KEC.NS&amp;tf=1d" in h
