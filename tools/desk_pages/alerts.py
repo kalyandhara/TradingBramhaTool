@@ -3,9 +3,10 @@
 Checked on-demand each time this dashboard loads/refreshes — no background
 process or push notifications, consistent with the manual-trigger model.
 
-`check_alert` and `portfolio_summary` live in `alert_state` (extracted from
-`dashboard_app.py` so this page does not reach into `__main__`, which raises
-`StreamlitDuplicateElementKey`).
+`check_alert` and `compute_portfolio_summary` come from `desk_data`, never
+from `dashboard_app`: importing the monolith from a page re-runs the whole app
+inside render() and raises `StreamlitDuplicateElementKey`. The summary is
+recomputed on every render so it never goes stale after a position changes.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import streamlit as st
 
 import portfolio_db as db
 import ui_tables as uit
-from alert_state import check_alert, portfolio_summary
+from desk_data import check_alert, compute_portfolio_summary
 
 
 def render() -> None:

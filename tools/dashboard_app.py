@@ -1750,15 +1750,6 @@ def cached_latest_sentiment():
         return None
 
 
-# Fundamentals / red-flag / universe caches live in fundamentals_cache so desk
-# pages can share them without importing this module (B-87r).
-from fundamentals_cache import (  # noqa: E402
-    _cached_red_flags,
-    cached_fetch_bhavcopy_universe,
-    cached_fetch_fundamentals,
-    cached_fundamentals_deep,
-    cached_red_flags,
-)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
