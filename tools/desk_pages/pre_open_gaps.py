@@ -11,6 +11,8 @@ together in the auction), or NO REASON ON RECORD. Nothing is model-generated.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip, evidence_label
+
 import math
 import re
 from dataclasses import dataclass, field
@@ -21,8 +23,7 @@ import pandas as pd
 
 FINAL_AFTER = time(9, 8)
 FOOTER = ("Reasons are filings, corporate actions, deals or sector clusters on record — "
-          "a reason on record is not proof of cause. No reason is model-generated. "
-          "Attention list, not a signal.")
+          "a reason on record is not proof of cause. No reason is model-generated.")
 BADGE = {"T0": ":orange-badge[EX-DATE]", "T1": ":green-badge[FILED · {bucket}]",
          "T1b": ":blue-badge[DEAL]", "T2": ":violet-badge[CLUSTER · {sector}]",
          "NONE": ":gray-badge[NO REASON ON RECORD]"}
@@ -139,7 +140,7 @@ def card_text(m: CardModel) -> str:
     out += ["", f"▼ Gapping down ({len(m.down)})"] + [line(r) for r in m.down]
     if m.ex_date:
         out += [""] + [f"ⓘ {e['symbol']}: {e['text']}" for e in m.ex_date]
-    out += ["", m.footer_counts, FOOTER]
+    out += ["", m.footer_counts, f"{FOOTER} {evidence_label('unmeasured', 'Attention list')}."]
     return "\n".join(out)
 
 
@@ -198,4 +199,4 @@ def render() -> None:
         _rows(st, m.down)
         for e in m.ex_date:
             st.caption(f"ⓘ **{e['symbol']}** — {e['text']}")
-        st.caption(f"{m.footer_counts}  \n{FOOTER}")
+        st.caption(f"{m.footer_counts}  \n{FOOTER} {evidence_chip('unmeasured', 'Attention list')}")

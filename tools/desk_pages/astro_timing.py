@@ -15,6 +15,8 @@ A move and an edit in the same commit is a move you cannot verify.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 import csv
 from datetime import date, datetime, timedelta, time      # noqa: F401
 
@@ -123,8 +125,8 @@ def render() -> None:
     st.subheader("Nakshatra Sector Forecast — 7-Day Forward")
     st.caption(
         "Moon's nakshatra (lunar mansion) for each trading day ahead. "
-        "Each nakshatra rules specific commodities and NSE sectors — use as a "
-        "directional bias, not an entry signal."
+        "Each nakshatra rules specific commodities and NSE sectors. "
+        + evidence_chip("unmeasured", "Directional bias")
     )
 
     _nk_today = ai.get_nakshatra(analysis_date)

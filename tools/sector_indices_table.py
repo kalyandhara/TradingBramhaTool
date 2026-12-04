@@ -20,6 +20,8 @@ Descriptions of state, not signals — nothing here votes or has been measured.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Callable, Optional
@@ -199,4 +201,4 @@ def render() -> None:
         "RS = IBD-weighted 63/126/189/252-session return minus Nifty 50's, ranked "
         "0-100 across these indices (`rs_walk`). `?` = the index had under 252 "
         "sessions of history at that point. Pivots are classic floor pivots from "
-        "the prior day / week. Descriptions of state, not signals — unmeasured.")
+        "the prior day / week. " + evidence_chip("unmeasured", "Descriptions of state"))

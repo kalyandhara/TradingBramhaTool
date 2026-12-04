@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+from evidence_chip import evidence_chip, evidence_chip_html
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
@@ -2271,7 +2272,7 @@ def render_timeframe_board(symbol: str, df: "pd.DataFrame") -> None:
                     st.caption(p.note)
 
     st.caption(
-        "**Context, not a signal.** Half-yearly and yearly are resampled from "
+        evidence_chip("unmeasured", "Context") + " Half-yearly and yearly are resampled from "
         "daily bars — exact, since an OHLC aggregate of daily bars *is* the true "
         "period candle, and Yahoo offers no interval coarser than 3 months. "
         "Year-on-year rebases every calendar year to its own 1 January, so it "
@@ -3977,15 +3978,15 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
     if compact and _ridge is not None:
         st.plotly_chart(_ridge, width="stretch", config={"displayModeBar": False},
                         key=f"{key_prefix}_ridge")
-        st.caption(_ridge_note + " Where money went, not where it will go — "
-                   "a reading order, not a buy list. Nothing here has been measured.")
+        st.caption(_ridge_note + " Shows where money went. "
+                   + evidence_chip("unmeasured", "Reading order"))
         return
 
     if compact:
         pos = _mf.positive_sectors(grid, top_n=5)
         if pos.empty:
             st.caption("**No sector is showing positive money flow today.** "
-                       "That is a reading, not an absence of one.")
+                       "The flow data loaded; none of it is positive.")
         else:
             st.dataframe(
                 pos[["sector", cols[0], "trend"]],
@@ -3994,8 +3995,7 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
                     cols[0]: st.column_config.NumberColumn("CMF today", format="%.3f"),
                     "trend": st.column_config.TextColumn("Trend"),
                 })
-        st.caption("Where money went, not where it will go — a reading order, "
-                   "not a buy list. Nothing here has been measured.")
+        st.caption("Shows where money went. " + evidence_chip("unmeasured", "Reading order"))
         return
 
     if _ridge is not None:
@@ -4382,8 +4382,8 @@ def _turnover_share_window(key_prefix: str = "tsh_page"):
     )
     st.caption(f"⚠️ {grid['unsigned_note']}")
     st.caption(f"⚠️ {grid['turnover_note']}")
-    st.caption("A VIEW, not a signal — no entry, stop or target, and **nothing "
-               "here has been measured**. The prior is low: turnover spikes on "
+    st.caption(evidence_chip("unmeasured", "View") + " No entry, stop or target. "
+               "The prior is low: turnover spikes on "
                "news, index rebalances, block deals and expiry, none of which is "
                "rotation in the sense a trader means.")
     _thin = df[df["low_coverage"]] if "low_coverage" in df else None
@@ -4537,13 +4537,13 @@ def _darvas_window(key_prefix: str, *, compact: bool = False):
     _notes = [
         "Chartink's *Volume Shockers (rising volumes) — Darvas* scan, computed "
         "locally: **volume > 2× SMA(volume,10)** *and* a **≥5% move** up or down "
-        "vs the previous close. An attention list, not a signal — a box only "
-        "breaks on conviction volume, but volume alone is a question, not an entry."
+        "vs the previous close. A Darvas box only breaks on conviction volume, "
+        "but volume alone gives no entry. " + evidence_chip("unmeasured", "Attention list")
     ]
     if compact:
         dpages.band_title("Volume Shockers · Darvas (&ge; 2x volume &middot; &ge; 5% move)")
         st.caption("Volume above twice its 10-day average on a 5% move. "
-                   "An attention list, not a signal.")
+                   + evidence_chip("unmeasured", "Attention list"))
     else:
         st.markdown("#### 📊 Volume Shockers · Darvas")
         st.caption(_notes.pop())
@@ -4669,10 +4669,10 @@ if current_page == "Hidden Treasures":
                "Quality overlay adds ROCE / OPM / D/E from yfinance and runs the "
                "FR-4 red-flag checklist, which can **veto** on governance flags "
                "(negative FCF only penalises — B-34r2). "
-               "**Unvalidated** — a discovery lens, not an edge. B-34r4 measured "
-               "the ranking at −0.12% @60d (p=0.94) / +0.20% @120d (p=0.94) once "
-               "the drifting promoter window is bounded — the earlier +2.5% was "
-               "that artefact. Coverage, not edge.")
+               "B-34r4 measured the ranking at −0.12% @60d (p=0.94) / +0.20% @120d "
+               "(p=0.94) once the drifting promoter window is bounded; the earlier "
+               "+2.5% was that artefact. "
+               + evidence_chip("null", "Discovery lens", "B-34r4"))
     
     # Beginner-friendly help
     help_panels.render("hidden_treasures")
@@ -4981,8 +4981,7 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
     not collide on `st.slider(key=...)`.
     """
     st.caption("Real-time movers from yfinance (refreshes every 5 min). "
-               "**Attention lists, not signals** — a move or a spike is a *question* "
-               "(\"why did this happen?\"), not a position.")
+               "A move or a spike is a question to look into: why did this happen?")
 
     # Stored snapshot first (scheduled / ↻): at the page defaults every lens
     # reads the stored run and nothing is fetched. Move a slider and that lens
@@ -5115,13 +5114,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
             # The caveat belongs ON the page, not in a wiki drawer. B-67,
             # tools/movers_edge.py, 1,215 sessions of NIFTY-500 (2021-2026).
             st.caption(
+                evidence_chip("null", "Attention lists", "B-67") + " "
                 ":grey[**Measured 2026-09-11: neither list predicts anything.** "
                 "Against the same day's own liquid universe, the losers list "
                 "returned **−0.03% at 5 days** (rotation p=0.92) and the gainers "
                 "list −0.15% (p=0.53) — a clean null on 1,215 sessions, with the "
                 "planted-effect control confirming the test can see an edge when "
-                "one exists. These are **attention lists**: a starting point for "
-                "'why did this move?', not a shortlist.]")
+                "one exists. Use them as a starting point for 'why did this move?'.]")
 
         def _render_anomaly_spikes():
             with st.spinner("Attributing volume spikes to a cause…"):
@@ -5339,7 +5338,7 @@ def _render_institutional_volume(key_prefix: str) -> None:
     t = rs.TOKENS
     dpages.band_title("Institutional volume (last 5 sessions &middot; PPV &ge; 5x RVOL)")
     st.caption("Pocket pivot bars where volume exceeded 5x the 50-day average. "
-               "Context, not a signal — measured edge is zero (ppv_edge_study).")
+               + evidence_chip("null", "Context", "ppv_edge_study"))
 
     # Stored snapshot (written by the 16:30 job or ↻); the ~500-name scan
     # never runs on page load.
@@ -5422,8 +5421,8 @@ def _render_cpr_vp(key_prefix: str) -> None:
         unsafe_allow_html=True)
     st.caption("Where yesterday's Central Pivot Range meets the 60-bar volume profile: "
                "names whose CPR band sits inside a high-volume node, or whose last bar "
-               "held above / retested / rejected the band with volume. Context, not a "
-               "signal — none of these setups has been measured here.")
+               "held above / retested / rejected the band with volume. "
+               + evidence_chip("unmeasured", "Context"))
 
     _meta, _snap = snapshot_panel("cpr_vp_scan", key=key_prefix, compact=True,
                                   button_label="↻ Rescan")
@@ -5789,8 +5788,8 @@ if current_page == "Home":
             # also understates the result. (B-79)
             f'are walk-forward and net of Indian delivery costs, with a significance '
             f'test — and of the {len(oh.pipeline_scanners())} scanners measured that '
-            f'way, <b>none was stable across every horizon</b>. Treat them as leads, '
-            f'not signals. Nothing here executes trades.'
+            f'way, <b>none was stable across every horizon</b>. Treat them as leads. '
+            f'Nothing here executes trades. {evidence_chip_html("null", "Scanners", "B-19")}'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -6129,8 +6128,8 @@ if current_page == "Watchlist":
                 "the same as ranking weak."
             )
             st.caption(f"⚠️ **RS walk:** {_rwx.SURVIVORSHIP_NOTE}")
-        st.caption("Descriptions of state, not signals — none of these columns "
-                   "has been measured, and none casts a vote anywhere. "
+        st.caption(evidence_chip("unmeasured", "Descriptions of state") + " "
+                   "None of these columns casts a vote anywhere. "
                    "**Notes is editable** — click a cell, type, press Enter — "
                    "and **✕ ticks a row for removal** (nothing happens until you "
                    "press the button that appears). Every other column is "
@@ -6446,9 +6445,8 @@ if current_page == "Opportunity Hub":
                 "ranking input:** B-172 found a scanner's own 0–100 score separates "
                 "better hits from worse for only 1–2 of the 41 it could test (inverted for "
                 "Downside Risk), and no-score scanners such as Liquidity Sweep count as "
-                "0. Kept by owner decision (B-172r), not by evidence. Every name here "
-                "already sits in a leading sector **and** industry; that is a filter, "
-                "not a bonus. This is a shortlist to research, not a buy list.")
+                "0. Kept by owner decision (B-172r). Every name here already sits in "
+                "a leading sector **and** industry before ranking. A shortlist to research.")
 
     st.divider()
     st.markdown("**Manual funnel** — drive the same steps yourself")
@@ -10668,8 +10666,8 @@ if current_page == "OI Momentum":
         "conviction is still sitting behind it. Rising OI means fresh positions are "
         "backing the move; falling OI means it is running on exits. "
         "**End-of-day only** — the F&O bhavcopy is a settled file, so this is last "
-        "session's positioning, not a live feed. Observation tool, not a "
-        "buy/sell recommendation."
+        "session's positioning, not a live feed. "
+        + evidence_chip("unmeasured", "Observation tool")
     )
 
     _oi_recs, _oi_date = cached_oi_momentum_scan()
