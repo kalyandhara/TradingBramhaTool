@@ -2003,7 +2003,7 @@ function renderIndicatorPanel() {
   });
 
   return '<div class="ind-search-wrap">'
-       + `<input type="text" class="ind-search" placeholder="Search all ${INDICATOR_DEFS.length} indicators…" spellcheck="false" autocomplete="off">`
+       + `<input type="text" class="ind-search" aria-label="Search indicators" placeholder="Search all ${INDICATOR_DEFS.length} indicators…" spellcheck="false" autocomplete="off">`
        + '<button type="button" class="ind-cardview" title="Open the card browser with descriptions (B-150)">Card view</button>'
        + '</div>'
        + '<div class="ind-body">'
@@ -3175,14 +3175,14 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
   el.innerHTML = `
     <div class="ph">
       <div class="sym-wrap">
-        <input type="text" class="sym-in" value="${symbol}" autocomplete="off"
+        <input type="text" class="sym-in" aria-label="Symbol" value="${symbol}" autocomplete="off"
                title="Type a symbol or company name, pick a match, or press Enter to load">
         <div class="sym-dropdown"></div>
       </div>
-      <select class="tf-sel">${TIMEFRAMES.map(t =>
+      <select class="tf-sel" aria-label="Timeframe">${TIMEFRAMES.map(t =>
         `<option value="${t}"${t===tf?' selected':''}>${t}</option>`
       ).join('')}</select>
-      <select class="tf-sel ctype-sel" title="Chart type">${CHART_TYPES.map(ct =>
+      <select class="tf-sel ctype-sel" title="Chart type" aria-label="Chart type">${CHART_TYPES.map(ct =>
         `<option value="${ct.value}"${ct.value===chartType?' selected':''}>${ct.label}</option>`
       ).join('')}</select>
       <button type="button" class="nav-btn nav-back" title="Back to previous chart (⌘←)">←</button>
@@ -3205,7 +3205,7 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
     </div>
     <div class="range-row">${RANGE_PRESETS.map(p =>
       `<button type="button" class="range-btn" data-range="${p.label}">${p.label}</button>`
-    ).join('')}<span class="range-sep"></span><input type="date" class="goto-date" title="Go to date — jump the chart to a specific date"><button type="button" class="range-btn goto-btn" title="Jump the chart to the selected date">Go&nbsp;to</button><span class="range-sep subs-sep" hidden></span><button type="button" class="range-btn subs-toggle-btn" title="Collapse or expand every sub-plot at once" hidden>▾ Collapse all</button></div>
+    ).join('')}<span class="range-sep"></span><input type="date" class="goto-date" aria-label="Go to date" title="Go to date — jump the chart to a specific date"><button type="button" class="range-btn goto-btn" title="Jump the chart to the selected date">Go&nbsp;to</button><span class="range-sep subs-sep" hidden></span><button type="button" class="range-btn subs-toggle-btn" title="Collapse or expand every sub-plot at once" hidden>▾ Collapse all</button></div>
     <div class="chart-body">
       <div class="chart-main">
         <div class="loading-msg">Loading…</div>
@@ -9824,10 +9824,10 @@ function _rbCard(pane, st) {
     '<div class="svol-head">Risk box — position size from the stop</div>' +
     '<div class="rb-grid" style="display:grid;grid-template-columns:auto 1fr auto 1fr;' +
       'gap:3px 6px;align-items:center;margin-top:4px;font-size:10.5px;">' +
-      '<label>Capital ₹</label><input data-f="capital" type="number" min="0" step="1000">' +
-      '<label>Risk %</label><input data-f="risk" type="number" min="0.1" max="10" step="0.1">' +
-      '<label>Entry</label><input data-f="entry" type="number" step="0.05">' +
-      '<label>Stop</label><input data-f="stop" type="number" step="0.05">' +
+      '<label>Capital ₹</label><input data-f="capital" aria-label="Capital ₹" type="number" min="0" step="1000">' +
+      '<label>Risk %</label><input data-f="risk" aria-label="Risk %" type="number" min="0.1" max="10" step="0.1">' +
+      '<label>Entry</label><input data-f="entry" aria-label="Entry" type="number" step="0.05">' +
+      '<label>Stop</label><input data-f="stop" aria-label="Stop" type="number" step="0.05">' +
     '</div>' +
     '<div class="rb-out sbc-note" style="margin-top:5px;font-family:var(--font-mono);"></div>' +
     '<div class="sbc-note" style="opacity:0.75;margin-top:3px;">Bookkeeping, not a signal. ' +
@@ -11459,7 +11459,7 @@ function renderOiWallsInfo(pane, r) {
     `</div>` +
     `<div class="oiw-body" style="margin-top:5px;">` +
       `<div class="oiw-oi" style="margin-bottom:3px;">Expiry` +
-        `<select class="oiw-exp">${expOpts}</select>` +
+        `<select class="oiw-exp" aria-label="Expiry">${expOpts}</select>` +
         (r.trade_date ? ` <span class="oiw-oi">· session ${r.trade_date}</span>` : '') +
       `</div>` +
       (r.resistance || []).map(w => row(w, OIW_RES, '▲')).join('') +
