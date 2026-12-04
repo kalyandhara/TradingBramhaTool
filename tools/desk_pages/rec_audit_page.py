@@ -15,6 +15,8 @@ tag, write a note. Reviews live in their own table, so a re-run keeps them.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 from urllib.parse import quote
 
 import pandas as pd
@@ -514,8 +516,8 @@ def _details(r: pd.Series, f: dict, h: int, key: str, scores: pd.DataFrame) -> N
                 st.markdown("**Confidence decay**")
                 st.plotly_chart(rp.decay_figure(r, scores), use_container_width=True,
                                 key=f"ra_rp_decay_{key}_{r.get('episode_id')}")
-                st.caption("D = rating 15+ points below the pick day — a prior, not a "
-                           "tested signal.")
+                st.caption("D = rating 15+ points below the pick day. "
+                           + evidence_chip("unmeasured", "Prior"))
 
 
 @st.dialog("Pick replay", width="large")

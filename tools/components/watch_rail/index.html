@@ -166,7 +166,7 @@ function renderRows() {
     const cur = ARGS.current && r.symbol === ARGS.current ? " cur" : "";
     html += `<div class="row${cur}" data-i="${i}" style="grid-template-columns:${cols}">` +
       (ARGS.no_check ? `<span></span>` :
-        `<input type="checkbox" data-i="${i}"${picked.has(r.symbol) ? " checked" : ""}>`) +
+        `<input type="checkbox" aria-label="Select ${esc(r.symbol)}" data-i="${i}"${picked.has(r.symbol) ? " checked" : ""}>`) +
       `<span class="sym" data-i="${i}" style="min-width:0"><a ` +
       (ARGS.link_mode === "select" ? `class="sel" data-i="${i}" ` : `target="_blank" rel="noopener" `) +
       `href="${esc(ARGS.analyze_base + encodeURIComponent(r.symbol))}">${esc(r.symbol)}</a>` +

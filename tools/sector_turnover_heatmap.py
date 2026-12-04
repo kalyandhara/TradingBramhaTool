@@ -15,6 +15,8 @@ Financial Services first every day by size alone. A view, not a signal.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 from typing import Any
 
 import numpy as np
@@ -115,4 +117,4 @@ def render() -> None:
     st.dataframe(g["rel"].style.background_gradient(cmap="Blues", vmin=0.5, vmax=2.0, axis=None)
                  .format("{:.2f}×", na_rep="—"), width="stretch", height=h)
     st.caption(f"{len(g['ad'])} groups · {g['universe']} · rows sorted by today's A/D net flow. "
-               + tsh.TURNOVER_NOTE + " A view, not a signal — unmeasured.")
+               + tsh.TURNOVER_NOTE + " " + evidence_chip("unmeasured", "View"))

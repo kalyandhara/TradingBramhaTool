@@ -8,6 +8,8 @@ next to the number, every time.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 import pandas as pd
 import streamlit as st
 
@@ -38,7 +40,7 @@ def _rows_df(rows: list[dict]) -> pd.DataFrame:
 
 def render() -> None:
     st.subheader("Market Health — breadth under the 200 EMA + context score")
-    st.caption("Context, not a signal. The composite uses the owner's chosen weights "
+    st.caption(evidence_chip("unmeasured", "Context") + " The composite uses the owner's chosen weights "
                "(Trend 30 · Breadth 25 · Volume 20 · Volatility 15 · Flows 10); they "
                "have not been measured or backtested.")
     as_of = mbs.ist_today().isoformat()

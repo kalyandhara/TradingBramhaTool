@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import report_style as rs
+from evidence_chip import evidence_chip, evidence_chip_html
 import scanner_templates as sc
 import streamlit as st
 import fundamental_score as fscore
@@ -362,7 +363,7 @@ def render_horizon_geometry(symbol: str, df: "pd.DataFrame") -> None:
                     hide_index=True, width="stretch")
 
     st.caption(
-        "**Context, not a signal.** Pivot circles are computed in a fixed "
+        evidence_chip("unmeasured", "Context") + " Pivot circles are computed in a fixed "
         "normalized space (time scaled to the pivot span plus a projection, log "
         "price scaled to the pivot range), so nodes do not move with zoom — drawn "
         "on date/price axes they can look like ellipses. A dense lattice always "
@@ -444,7 +445,7 @@ def render_momentum_meter(df: "pd.DataFrame") -> None:
         unsafe_allow_html=True,
     )
     st.caption(
-        "**Context, not a signal.** Both are descriptive readings of price, and the "
+        evidence_chip("null", "Context", "B-19") + " Both are descriptive readings of price, and the "
         "bands are textbook conventions rather than thresholds measured here — "
         "B-19's walk-forward put most single-indicator readings at or below a "
         "random-entry baseline, so neither dial implies an action. ADX measures "
@@ -452,7 +453,7 @@ def render_momentum_meter(df: "pd.DataFrame") -> None:
         "with a strong downtrend as an uptrend. The 52-week bar shows POSITION, "
         "not direction — near the high is green because it means strength, but "
         "B-19 measured 52-Week High Leaders at −0.51% @20d, so green there is "
-        "emphatically not 'buy'. Sup/Res ticks are the 60-day extremes, "
+        "no reason to buy. Sup/Res ticks are the 60-day extremes, "
         "orientation rather than a levels engine. Read all of it beside the "
         "fundamental block above, not merged into it."
     )
@@ -777,8 +778,8 @@ def render_ownership_flow(symbol: str) -> None:
         "**Quarterly and lagging**: this describes the register on the filing date, "
         "not today's positioning. It is the *structural* leg only — the framework "
         "reads it against market health (DS-3) and price+volume (DS-4) before it "
-        "means buy or avoid. On its own, FII↑ into a falling price is a watchlist, "
-        "not a signal.")
+        "means buy or avoid. On its own, FII↑ into a falling price is a name to watch. "
+        + evidence_chip("unmeasured", "Structural leg"))
 
 
 def _gauge_svg(pct: float, color: str, label: str, sub: str, size: int = 150) -> str:
@@ -1064,7 +1065,7 @@ def render_business_direction_panel(symbol: str, assessment: dict) -> None:
     """Direction panel: where the business is heading, never a BUY/SELL signal.
 
     Mirrors `render_fundamental_signals` visual language: direction-word chip,
-    coverage dial, one donut per axis, and an explicit "context, not a signal"
+    coverage dial, one donut per axis, and an Unmeasured evidence chip in the
     caption. Accepts the dict returned by `business_direction.assess()` — axes
     keyed by trajectory / valuation_vs_history / earnings_quality /
     capital_allocation, each `{score, verdict, drivers, missing, n_used, n_possible}`.
@@ -1090,8 +1091,8 @@ def render_business_direction_panel(symbol: str, assessment: dict) -> None:
             f'    {rs.chip("Direction", tone, word or rs.NA)} '
             f'    <div style="font-size:12px;color:{rs.TOKENS["text_body"]};margin-top:6px;">'
             f'      Where the business is heading — trajectory, valuation vs its own '
-            f'      history, earnings quality, capital allocation. Context, not a signal: '
-            f'      no BUY/SELL, no master /100.</div>'
+            f'      history, earnings quality, capital allocation. No BUY/SELL and no '
+            f'      master /100. {evidence_chip_html("unmeasured", "Context")}</div>'
             f'  </div>{dial}</div>',
             unsafe_allow_html=True,
         ),
@@ -1293,7 +1294,7 @@ def render_context_ladder(symbol: str, df: "pd.DataFrame", nifty_df) -> None:
     st.markdown(rs.section("Context ladder"), unsafe_allow_html=True)
     st.markdown('<div style="display:flex;flex-wrap:wrap;gap:8px;">'
                 + "".join(tiles) + "</div>", unsafe_allow_html=True)
-    st.caption(f'**{lad["text"]}** · Description of the last month, not a signal. '
+    st.caption(f'**{lad["text"]}** · Description of the last month. {evidence_chip("unmeasured")} '
                "Trend: Up = close above a rising 20-day average, Down = below a "
                "falling one, Mixed otherwise.")
 
@@ -1392,4 +1393,4 @@ def render_event_cascade(symbol: str, df: "pd.DataFrame", nifty_df) -> None:
     miss = f' · not loaded: {", ".join(cas["missing"])}' if cas["missing"] else ""
     st.caption(f'**{cas["text"]}**{miss} · Moves are abnormal returns vs NIFTY 50 over '
                "d0..d+5 (market model). Solid edge = measured kind (B-184), dashed = "
-               "hypothesis, dotted = the stock only rode its sector. Description, not a signal.")
+               "hypothesis, dotted = the stock only rode its sector.")

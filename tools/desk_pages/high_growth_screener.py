@@ -5,6 +5,8 @@ or the Refresh button here). Sliders filter the snapshot instantly.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 import pandas as pd
 import streamlit as st
 
@@ -19,7 +21,7 @@ def render() -> None:
         "Sales/profit CAGR (5Y when Yahoo has 5 years, otherwise 3Y — the Basis column "
         "says which), a YoY quarterly-profit kicker, gated by ROE/ROCE/OPM. Data comes "
         "from a snapshot refreshed by the scheduled job; sliders filter it instantly. "
-        "Not backtested — a reading list, not an edge claim."
+        + evidence_chip("unmeasured", "Reading list")
     )
 
     snap = gs.load_snapshot()
