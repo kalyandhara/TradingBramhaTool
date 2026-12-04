@@ -123,6 +123,21 @@
   --st-green:       #3fb950;
   --st-orange:      #f0883e;
   --st-red:         #f85149;
+  --c-26c6da: #26c6da;
+  --c-ffd60a: #ffd60a;
+  --c-f23645: #f45864;
+  --c-00e5ff: #00e5ff;
+  --c-ffab40: #ffab40;
+  --c-f778ba: #f778ba;
+  --c-4c9aff: #4c9aff;
+  --c-ffa726: #ffa726;
+  --c-58a6ff: #58a6ff;
+  --c-bc8cff: #bc8cff;
+  --c-b98700: #b98700;
+  --c-b0b7c3: #b0b7c3;
+  --c-e0705c: #e0705c;
+  --c-9e9e9e: #9e9e9e;
+  --c-b388ff: #b388ff;
   --grid-line:      #1e222d;
   --grid-line-sub:  #1a1e2a;
   --overlay-bg:     rgba(13,17,23,0.82);
@@ -156,6 +171,23 @@ html.light {
   --st-green:       #116329;
   --st-orange:      #a8460a;
   --st-red:         #c4202b;
+  --c-26c6da: #16737f;
+  --c-ffd60a: #7a6600;
+  --c-f23645: #d30e1d;
+  --c-00e5ff: #00727f;
+  --c-ffab40: #9c5700;
+  --c-f778ba: #ca0c6f;
+  --c-4c9aff: #0062e0;
+  --c-ffa726: #965900;
+  --c-58a6ff: #0065d7;
+  --c-bc8cff: #8730ff;
+  --c-b98700: #866200;
+  --c-b0b7c3: #5e697c;
+  --c-e0705c: #bc3b24;
+  --c-9e9e9e: #686868;
+  --c-b388ff: #7f36ff;
+  --up:   #1b746c;
+  --down: #d01713;
   --grid-line:      #e8eaed;
   --grid-line-sub:  #f0f2f5;
   --overlay-bg:     rgba(246,248,250,0.92);
@@ -364,8 +396,8 @@ html, body {
   margin-top: 2px; display: inline-block;
 }
 .so-exch.NSE, .so-exch.BSE     { background: var(--exch-nse-bg);    color: var(--st-green); }
-.so-exch.NASDAQ, .so-exch.NYSE { background: var(--exch-us-bg);     color: #58a6ff; }
-.so-exch.CRYPTO                { background: var(--exch-crypto-bg); color: #bc8cff; }
+.so-exch.NASDAQ, .so-exch.NYSE { background: var(--exch-us-bg);     color: var(--c-58a6ff); }
+.so-exch.CRYPTO                { background: var(--exch-crypto-bg); color: var(--c-bc8cff); }
 .so-exch.INDEX                 { background: var(--exch-index-bg);  color: var(--st-amber); }
 .ph select {
   background: var(--bg-input); border: 1px solid var(--border); color: var(--text-primary);
@@ -633,7 +665,7 @@ html.ib-lock, html.ib-lock body { overflow: hidden; }
   border: 0; cursor: pointer; font-size: 15px; line-height: 1;
   background: rgba(0,0,0,.35); color: #fff;
 }
-.ib-star.on { color: #ffd60a; }
+.ib-star.on { color: var(--c-ffd60a); }
 .ib-card-name { font-size: 12.5px; font-weight: 600; color: var(--text-primary); line-height: 1.3; }
 .ib-card-meta { font-size: 11px; color: var(--text-secondary); }
 .ib-badge {
@@ -780,7 +812,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 /* Liquid-ETF / cash-equivalent tag — hidden by default, .active by JS. */
 .etf-badge {
   display: none; font-size: 9.5px; font-weight: 700; letter-spacing: .3px;
-  padding: 1px 6px; border-radius: 10px; color: #b98700;
+  padding: 1px 6px; border-radius: 10px; color: var(--c-b98700);
   background: rgba(255, 214, 10, .18); border: 1px solid rgba(255, 214, 10, .35);
   cursor: help;
 }
@@ -1011,7 +1043,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
   padding: 6px 9px 6px 9px; font-size: 10.5px; line-height: 1.5; color: var(--text-chart);
   max-width: 260px; display: none;
 }
-.ew-info b { color: #00e5ff; }
+.ew-info b { color: var(--c-00e5ff); }
 .ew-info i { color: var(--text-muted); font-style: normal; }
 .ew-info-toggle {
   position: absolute; top: 2px; right: 4px; cursor: pointer;
@@ -1025,7 +1057,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 /* Compact one-line summary shown when collapsed — the same identifier the
    full panel starts with, so the user knows what's parked there. */
 .ew-info-summary {
-  font-size: 10.5px; font-weight: 600; color: #00e5ff;
+  font-size: 10.5px; font-weight: 600; color: var(--c-00e5ff);
   white-space: nowrap; display: none;
 }
 .ew-info.collapsed .ew-info-summary { display: inline-block; }
@@ -1079,7 +1111,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
   padding: 6px 22px 6px 9px; font-size: 10.5px; line-height: 1.5; color: var(--text-chart);
   max-width: 240px; display: none;
 }
-.rb-info b { color: #ffab40; }
+.rb-info b { color: var(--c-ffab40); }
 .rb-info-toggle {
   position: absolute; top: 2px; right: 4px; cursor: pointer;
   font-size: 11px; line-height: 1; color: var(--text-muted);
@@ -1090,7 +1122,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 .rb-info.collapsed { padding: 2px 22px 2px 8px; max-width: none; width: auto; }
 .rb-info.collapsed .rb-info-toggle { top: 0; }
 .rb-info-summary {
-  font-size: 10.5px; font-weight: 600; color: #ffab40;
+  font-size: 10.5px; font-weight: 600; color: var(--c-ffab40);
   white-space: nowrap; display: none;
 }
 .rb-info.collapsed .rb-info-summary { display: inline-block; }
@@ -1106,7 +1138,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
   padding: 6px 22px 6px 9px; font-size: 10.5px; line-height: 1.5; color: var(--text-chart);
   max-width: 240px; display: none;
 }
-.db-info b { color: #f778ba; }
+.db-info b { color: var(--c-f778ba); }
 .db-info-toggle {
   position: absolute; top: 2px; right: 4px; cursor: pointer;
   font-size: 11px; line-height: 1; color: var(--text-muted);
@@ -1117,7 +1149,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 .db-info.collapsed { padding: 2px 22px 2px 8px; max-width: none; width: auto; }
 .db-info.collapsed .db-info-toggle { top: 0; }
 .db-info-summary {
-  font-size: 10.5px; font-weight: 600; color: #f778ba;
+  font-size: 10.5px; font-weight: 600; color: var(--c-f778ba);
   white-space: nowrap; display: none;
 }
 .db-info.collapsed .db-info-summary { display: inline-block; }
@@ -1135,7 +1167,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
   padding: 6px 22px 6px 9px; font-size: 10.5px; line-height: 1.5; color: var(--text-chart);
   max-width: 280px; display: none;
 }
-.vcp-info b { color: #26c6da; }
+.vcp-info b { color: var(--c-26c6da); }
 .vcp-info-toggle {
   position: absolute; top: 2px; right: 4px; cursor: pointer;
   font-size: 11px; line-height: 1; color: var(--text-muted);
@@ -1146,7 +1178,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 .vcp-info.collapsed { padding: 2px 22px 2px 8px; max-width: none; width: auto; }
 .vcp-info.collapsed .vcp-info-toggle { top: 0; }
 .vcp-info-summary {
-  font-size: 10.5px; font-weight: 600; color: #26c6da;
+  font-size: 10.5px; font-weight: 600; color: var(--c-26c6da);
   white-space: nowrap; display: none;
 }
 .vcp-info.collapsed .vcp-info-summary { display: inline-block; }
@@ -1240,8 +1272,8 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
   border-top: 1px solid var(--border); font-size: 9.5px; color: var(--text-muted); }
 .svp-info.help-open .svp-help { display: block; }
 .svp-info .svp-help b { color: var(--text-chart); }
-.svp-P { color: var(--up); } .svp-B { color: #f23645; }
-.svp-D { color: #4c9aff; } .svp-I { color: #b0b7c3; }
+.svp-P { color: var(--up); } .svp-B { color: var(--c-f23645); }
+.svp-D { color: var(--c-4c9aff); } .svp-I { color: var(--c-b0b7c3); }
 /* ── TPO / Market Profile card ────────────────────────────────────────────── */
 .tpo-info {
   position: absolute; bottom: 8px; right: 78px; z-index: 9;
@@ -1300,7 +1332,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 .fib-row { display: flex; justify-content: space-between; gap: 10px; }
 .fib-row span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
 .fib-why { color: var(--text-muted); font-size: 9.5px; }
-.fib-block { color: #e0705c; font-size: 9.5px; }
+.fib-block { color: var(--c-e0705c); font-size: 9.5px; }
 /* ── MA Bias card ─────────────────────────────────────────────────────────── */
 /* Leads the .action-stack row (order 1, right after the Rounding Bottom
    chip): regime → stack → trigger → distrust is the lens the other
@@ -7173,7 +7205,7 @@ function renderMABiasInfo(pane, d) {
     if (d.regime.lastCross) {
       const gc = d.regime.lastCross.dir === 1;
       gcTxt = `<div class="ma-row"><span>${gc ? 'Golden' : 'Death'} cross</span>` +
-              `<span style="color:${gc ? '#ffd60a' : C_DOWN}">${d.regime.lastCross.barsAgo}b ago ` +
+              `<span style="color:${gc ? 'var(--c-ffd60a)' : 'var(--down)'}">${d.regime.lastCross.barsAgo}b ago ` +
               `@ ${d.regime.lastCross.price.toFixed(2)}</span></div>`;
     }
   }
@@ -7871,7 +7903,7 @@ function renderEwMajor(pane) {
   const latest = d.nesting.slice().sort((a, b) => b.minorEnd - a.minorEnd)[0];
   const el = document.createElement('div');
   el.className = 'ew-info';
-  let txt = `<b style="color:#9e9e9e">Larger degree (×${EW_MAJOR_MULT} zigzag, grey)</b>`;
+  let txt = `<b style="color:var(--c-9e9e9e)">Larger degree (×${EW_MAJOR_MULT} zigzag, grey)</b>`;
   if (latest) {
     const a = M.pivots[latest.majorLeg], b = M.pivots[latest.majorLeg + 1];
     txt += `<br>Latest ${names[latest.minorType] || latest.minorType} sits inside the larger ` +
@@ -8164,7 +8196,7 @@ function renderEwInfo(pane, lastImpulse, lastCorrective, confluenceList, fibConf
     const bNote = (b, name) => b.abnormal
       ? `<br><i style="color:var(--st-amber)">⚠ ${name}'s b — ${b.reasons.join('; ')}</i>` : '';
     html += (html ? `<hr style="border-color:#30363d;margin:4px 0;">` : '') +
-            `<b style="color:#b388ff">W-X-Y ${lastComplex.direction === 'down' ? '↓' : '↑'} ` +
+            `<b style="color:var(--c-b388ff)">W-X-Y ${lastComplex.direction === 'down' ? '↓' : '↑'} ` +
             `(${lastComplex.subtype})</b>` +
             (!cxLive ? ` <i style="color:var(--text-muted)">completed ` +
                        `${new Date(lastComplex.points[7].time * 1000).toISOString().slice(0, 10)}` +
@@ -8211,7 +8243,7 @@ function renderEwInfo(pane, lastImpulse, lastCorrective, confluenceList, fibConf
 
   if ((confluenceList && confluenceList.length) || (fibConfluence && fibConfluence.length)) {
     html += `<hr style="border-color:#30363d;margin:4px 0;">` +
-            `<b style="color:#ffd60a">★ Volume Profile confluence</b>`;
+            `<b style="color:var(--c-ffd60a)">★ Volume Profile confluence</b>`;
     (confluenceList || []).forEach(c => {
       html += `<br>W${c.label} @ ${c.price.toFixed(2)} → ${c.matches.map(m => m.type).join('+')}`;
     });
@@ -8417,7 +8449,7 @@ function renderRbInfo(pane, saucer) {
     `<b style="color:${verdictColor}">${saucer.verdict}</b>` +
     ` · <span style="color:var(--text-muted)">R:R ${rr}</span>` +
     `<div style="margin-top:3px;font-family:var(--font-mono);font-size:10px">` +
-      `<span style="color:#26c6da">Entry ₹${saucer.entry.toFixed(2)}</span> · ` +
+      `<span style="color:var(--c-26c6da)">Entry ₹${saucer.entry.toFixed(2)}</span> · ` +
       `<span style="color:var(--st-red)">Stop ₹${saucer.stop.toFixed(2)}</span> · ` +
       `<span style="color:var(--st-green)">Target ₹${saucer.target.toFixed(2)}</span>` +
     `</div>` +
@@ -8645,7 +8677,7 @@ function renderDbInfo(pane, dbl) {
     `<b style="color:${verdictColor}">${dbl.verdict}</b>` +
     ` · <span style="color:var(--text-muted)">R:R ${rr}</span>` +
     `<div style="margin-top:3px;font-family:var(--font-mono);font-size:10px">` +
-      `<span style="color:#26c6da">Entry ₹${dbl.entry.toFixed(2)}</span> · ` +
+      `<span style="color:var(--c-26c6da)">Entry ₹${dbl.entry.toFixed(2)}</span> · ` +
       `<span style="color:var(--st-red)">Stop ₹${dbl.stop.toFixed(2)}</span> · ` +
       `<span style="color:var(--st-green)">Target ₹${dbl.target.toFixed(2)}</span>` +
     `</div>` +
@@ -8882,7 +8914,7 @@ function renderVcpInfo(pane, g) {
   const volTag = g.vol_confirmed
     ? '<i style="color:var(--st-green)">volume dried ✓</i>'
     : g.vol_drying
-      ? '<i style="color:#ffd60a">volume drying</i>'
+      ? '<i style="color:var(--c-ffd60a)">volume drying</i>'
       : '<i style="color:var(--st-amber)">volume not dry yet</i>';
   const expandTag = g.vol_expansion
     ? ' · <i style="color:var(--st-green)">expansion ✓</i>' : '';
@@ -8891,7 +8923,7 @@ function renderVcpInfo(pane, g) {
     `<b style="color:${verdictColor}">${g.verdict}</b>` +
     ` · <span style="color:var(--text-muted)">R:R ${rr}</span>` +
     `<div style="margin-top:3px;font-family:var(--font-mono);font-size:10px">` +
-      `<span style="color:#26c6da">Entry ₹${g.entry.toFixed(2)}</span> · ` +
+      `<span style="color:var(--c-26c6da)">Entry ₹${g.entry.toFixed(2)}</span> · ` +
       `<span style="color:var(--st-red)">Stop ₹${g.stop.toFixed(2)}</span> · ` +
       `<span style="color:var(--st-green)">Target ₹${g.target.toFixed(2)}</span>` +
     `</div>` +
@@ -9915,9 +9947,9 @@ function renderRiskBox(pane) {
     `${box.side.toUpperCase()} · 1R = ${box.r.toFixed(2)} (${box.stop_pct.toFixed(2)}%) · last close ${lastR}<br>` +
     (z ? `<b>${z.qty.toLocaleString('en-IN')} shares</b> · risk ${inr(z.risk_amount)} of ${inr(z.risk_budget)} · ` +
          `position ${inr(z.notional)} (${z.position_pct.toFixed(1)}% of capital)` +
-         (z.capped ? '<br><span style="color:#ffa726">⚠ Capped at 100% of capital — the stop is tighter than the risk budget can use.</span>' : '')
+         (z.capped ? '<br><span style="color:var(--c-ffa726)">⚠ Capped at 100% of capital — the stop is tighter than the risk budget can use.</span>' : '')
        : 'Enter capital to size the position.') +
-    (box.side === 'short' ? '<br><span style="color:#ffa726">Stop above entry = a short; NSE cash delivery cannot hold one overnight.</span>' : '');
+    (box.side === 'short' ? '<br><span style="color:var(--c-ffa726)">Stop above entry = a short; NSE cash delivery cannot hold one overnight.</span>' : '');
 }
 
 // ── PMax trade overlay (flip markers + live position levels) ──────────────────
@@ -10070,7 +10102,7 @@ function renderPmaxInfo(pane, sig, trail, last, long, col) {
     `</div>` +
     `<div class="pmax-body">` +
       `<div style="margin-top:5px;font-family:var(--font-mono);font-weight:700;">` +
-        `<span style="color:#4c9aff">Entry ${fmt(sig.entry)}</span> · ` +
+        `<span style="color:var(--c-4c9aff)">Entry ${fmt(sig.entry)}</span> · ` +
         `<span style="color:${PMAX_DOWN}">Trail SL ${fmt(trail)}</span> · ` +
         stopTag +
         `<br>${tps}` +
@@ -10406,7 +10438,7 @@ function renderSVPInfo(pane, r) {
   const adCol = /DISTRIB/.test(c.ad.state) ? '#f23645'
               : /ACCUM/.test(c.ad.state) ? C_UP : 'var(--text-muted)';
   const trapLine = c.trap
-    ? `<div style="color:#f23645;margin-top:3px;">⚠ ${c.trap.note}</div>` : '';
+    ? `<div style="color:var(--c-f23645);margin-top:3px;">⚠ ${c.trap.note}</div>` : '';
   const levels = (c.levels || []).map(l => `${shp(l.shape)} ${f(l.poc)}`).join(' · ');
 
   // ── Confluence signal block ──────────────────────────────────────────────────
@@ -10428,7 +10460,7 @@ function renderSVPInfo(pane, r) {
                     : agr >= 45 ? 'signals partly disagree'
                                 : 'signals conflict — weak, mixed structure';
       const bar = `<span style="color:var(--up);">▲${f(sig.bullW)}</span> up vs ` +
-                  `<span style="color:#f23645;">▼${f(sig.bearW)}</span> down · ` +
+                  `<span style="color:var(--c-f23645);">▼${f(sig.bearW)}</span> down · ` +
                   `<span class="svp-plain">${agr}% ${agrWord}</span>`;
       // These are STRUCTURE levels, not a forecast — say so in the label rather
       // than leaving "Target" to be read as a price prediction.
@@ -12248,7 +12280,7 @@ function renderReversalInfo(pane, eventsByDate) {
     }
   });
   if (!items.length) { el.style.display = 'none'; return; }
-  el.innerHTML = '<b style="color:#ffd60a">★ Reversal Calendar</b><br>' + items.join('<br>');
+  el.innerHTML = '<b style="color:var(--c-ffd60a)">★ Reversal Calendar</b><br>' + items.join('<br>');
   el.style.display = 'block';
 }
 
