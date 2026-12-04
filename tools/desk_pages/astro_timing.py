@@ -269,7 +269,12 @@ def render() -> None:
                 "| 2000 | Dot-com bust | Ashwini (Ketu) | Conjunction Saturn; Rahu-Ketu axis | Nifty −53%, 34m recovery |\n"
                 "| 2008 | Global financial crisis | Mula (Ketu) | Sun+Mars+Ketu aspect; 8th from Saturn | Nifty −64%, 71m recovery |\n"
                 "| 2020 | Covid crash | Mula (Ketu) | Saturn+Sun+Mercury; eclipse; Ketu | Nifty −39%, fast recovery |\n"
-                "| **Nov 2026** | **Prediction** | **Magha (Ketu)** | **Rahu-Ketu axis; 8th from Saturn** | **Major crash predicted** |\n"
+                # Scored 2026-12-04 from Yahoo ^NSEI daily closes: 30 Oct 23,053 ->
+                # 30 Nov 26,151; worst close-to-close drawdown in Nov -1.75%.
+                "| Nov 2026 | Crash call (missed) | Magha (Ketu) | Rahu-Ketu axis; 8th from Saturn | Nifty +13.4% in Nov; worst drawdown −1.8% |\n"
+                "\n"
+                "The one call made in advance from this setup, Nov 2026, missed: Nifty rose instead. "
+                "The four crashes above were matched after the fact.\n"
                 "\n"
                 "*Exception rule:* Ketu nakshatra alone is NOT sufficient. "
                 "1995 (+7%), 2003 (+20%), 2023 (+12%) were all bullish despite "
@@ -488,8 +493,8 @@ def render() -> None:
                 if _jp["nodal_influence"]:    _active_parts.append("Rahu-Ketu nodal")
                 _txt(_px, _py + 70, "  ".join(_active_parts) or "No factors active",
                      _font(14), _C["muted"])
-                _txt(_px, _py + 96, "Red flag: Nov 2026 full crash signal — mirrors 1992 & 2008",
-                     _font(13), _C["red"])
+                _txt(_px, _py + 96, "Track record: Nov 2026 crash call missed (Nifty +13.4%)",
+                     _font(13), _C["muted"])
                 _close_panel(_ph)
             else:
                 _cy[0] += 40
