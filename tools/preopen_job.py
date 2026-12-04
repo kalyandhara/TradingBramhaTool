@@ -108,27 +108,36 @@ def _capture(deps: Deps, db_path, *, fetch_bhav: bool) -> dict:
     if ca_err:
         errs.append(f"corporate actions: {ca_err}")
     adjusted = adjust(rows, actions_by_symbol(ca_rows))
-    trade_date, written = ps.save_snapshot(adjusted, fo, captured_at=datetime.now(), db_path=db_path)
-    res.update(trade_date=trade_date, written=written)
 
-    # Previous session: the newest stored bhav date before td, else fetch back.
-    prev = next((date.fromisoformat(d) for d in ps.bhav_dates(db_path) if d < trade_date), None)
-    if prev is None and fetch_bhav:
-        d = td
-        for _ in range(5):
-            d = _prev_weekday(d)
-            frame = deps.fetch_bhav(d)
-            if frame is not None and not frame.empty:
-                ps.save_bhav(d.isoformat(), frame, db_path=db_path)
-                prev = d
-                break
-    prev = prev or _prev_weekday(td)
+    # --- Every fetch happens before any write (B-209 final-review fix 3b) ---
+    # Previous session: walk back weekdays from td, up to 7 days. Use a date if
+    # it is already stored; otherwise fetch it and save it.
+    prev = None
+    d = td
+    for _ in range(7):
+        d = _prev_weekday(d)
+        if d.isoformat() in ps.bhav_dates(db_path):
+            prev = d
+            break
+        # Prev-session bhav is always fetchable (even under capture_only);
+        # fetch_bhav=False only bars fetching the trade date itself.
+        frame = deps.fetch_bhav(d)
+        if frame is not None and not frame.empty:
+            ps.save_bhav(d.isoformat(), frame, db_path=db_path)
+            prev = d
+            break
+    if prev is None:
+        prev = _prev_weekday(td)
 
     on_day = [a for a in adjusted if a.row.updated_at and a.row.updated_at.date() == td]
-    auction_end = max(a.row.updated_at for a in on_day)
+    # Look-ahead fix (B-209 final-review fix 2): the window ends at the
+    # EARLIEST auction stamp, so a filing made after the first stamp is later_today.
+    auction_end = min(a.row.updated_at for a in on_day)
     window = reason_window(td, prev, auction_end)
     card = card_filter(on_day, fo)
     filings = deps.fetch_filings((td - prev).days + 1, td) or []
+    if not filings:
+        errs.append("filings: empty read")  # fix 3a
     reasons = t0_reasons([a for a in on_day if a.ca_flag]) + t1_reasons(card, filings, window)
     deals, deal_err = deps.fetch_deals_for(prev)
     if deal_err:
@@ -137,6 +146,18 @@ def _capture(deps: Deps, db_path, *, fetch_bhav: bool) -> dict:
     sector_of = deps.sector_lookup([a.row.symbol for a in on_day]) or {}
     reasons += t2_reasons(on_day, card, sector_of)
     reasons = pick_primary(reasons, [a.row.symbol for a in card])
+
+    # Partial failure (fix 3b): if anything errored and this day already has a
+    # clean run, keep the clean snapshot/reasons instead of overwriting them.
+    if errs and ps.has_clean_run(td, db_path=db_path):
+        res["trade_date"] = td.isoformat()
+        res["written"] = 0
+        res["error"] = "; ".join(x for x in errs if x) + f" kept the clean capture of {td.isoformat()}"
+        res["_prev"] = prev
+        return res
+
+    trade_date, written = ps.save_snapshot(adjusted, fo, captured_at=datetime.now(), db_path=db_path)
+    res.update(trade_date=trade_date, written=written)
     ps.save_reasons(trade_date, reasons, db_path=db_path)
     res["n_card"] = len(card)
     res["reasons"] = dict(Counter(r.tier for r in reasons if r.is_primary))

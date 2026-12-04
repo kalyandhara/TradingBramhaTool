@@ -4,9 +4,11 @@ Position tracker: add/open positions, drawdown strip, exposure (reports, never
 judges), per-row P&L / R-multiple against the opening stop, trade journal with
 realised R, and book correlation.
 
-`cached_fetch_ohlcv` and `compute_portfolio_summary` live in `desk_data`,
-shared with the monolith (Home's overview card reads the summary too), so this
-page never imports dashboard_app. Heavy/optional deps
+`cached_fetch_ohlcv` and `compute_portfolio_summary` come from `desk_data`,
+never from `dashboard_app`: importing the monolith from a page re-runs the
+whole app inside render() and crashes on duplicate widget keys. The summary is
+recomputed on every render so it never goes stale after adding a position.
+Heavy/optional deps
 (equity_curve, sector_column, book_correlation) are imported lazily inside
 render() so this page existing never slows or breaks another page.
 """

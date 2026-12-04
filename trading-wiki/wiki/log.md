@@ -1,6 +1,22 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-11-30] build | B-209 Pre-Open Gaps card, phases 0–3
+- **New modules:**
+  - `nse_corp_actions`: ex-date factors (bonus b/(a+b), split Y/X).
+  - `preopen`: parse, adjust, card filter.
+  - `preopen_store`: `tools/preopen.db` ledger, retention `b-preopen`.
+  - `preopen_outcomes`: day outcome and 20-session turnover average.
+  - `preopen_reasons`: T0, T1, T1b, T2, NONE, with a strict IST window.
+  - `preopen_job`: Scheduler Hub job `preopen_daily` at 10:00 ET.
+  - `desk_pages/pre_open_gaps`: one line in `dashboard_app`.
+- **Change to a shared module:** `screener_pipeline._normalise_bhav` now also returns open, high and low.
+- **First live run, 2026-11-30:** 2,348 auction rows, 14 on the card.
+  - Primary reasons: FILED 3 (KEC and E2E order wins, APLAPOLLO M&A), CLUSTER 1 (PDSL, Textiles 3/12), NO REASON ON RECORD 10.
+  - TECHM and INTERARCH were shown as ex-date notes: raw −49.8% → +0.4%, and −79.7% → +1.3%.
+  - Outcomes were empty until the bhavcopy was published; the next run back-fills them.
+- **Not built:** the impact graph (ontology), "Likely" cues, LLM phrasing, and the study. The reason tiers are unmeasured labels. See [[analyses/Pre-Open-Gap-Reasons-Assessment]] and [[analyses/Open-Backlog#B-209]].
+
 ## [2026-11-29] probe | Pre-open phase 0: deals history found, filings back to 2021
 - `historicalOR/bulk-block-short-deals` gives date-ranged bulk and block deals (70 and 11 on 27-Nov), so T1b is enabled. `/api/historical/bulk-deals` returns HTML.
 - The announcements stream answers for 2024-01 and 2021-03, so the §8 backfill is feasible.

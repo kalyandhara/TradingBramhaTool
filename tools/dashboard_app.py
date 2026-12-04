@@ -128,7 +128,6 @@ import fundamentals_deep as fdeep
 import fundamental_score as fscore
 import peer_comparison as pcmp
 import smart_money as smm
-import red_flags as rflags
 import technofunda_funnel as tff
 import funnel_backtest as fbt
 import smallcap_discovery as scd
@@ -1107,8 +1106,8 @@ def _symbol_jump_from_box() -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 PAGE_GROUPS = {
     "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Scanner Hub",
-                         "Breakout Scans", "High-Growth Screener", "SVP Structure"],
-    "Market Intel":     ["Market Health", "Market Sentiment", "India Market Intel", "OI Momentum"],
+                         "Breakout Scans", "High-Growth Screener", "SVP Structure", "Swing Edge Dashboard"],
+    "Market Intel":     ["Market Health", "Indices Overview", "Stock Comparison", "Market Sentiment", "India Market Intel", "OI Momentum"],
     "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
     "Portfolio & Risk": ["Portfolio", "Watchlist", "Alerts", "Recommendation Audit"],
     "Ops":              ["Pipeline Log", "Scheduler Hub"],
@@ -1129,11 +1128,14 @@ PAGE_BLURBS = {
     # 46 -- stale since whenever the 25th shipped, and sitting one hover away
     # from a Home tile that counts the registry correctly (B-79).
     "Scanner Hub":          f"SIGNAL · {len(sc.SCANNERS)} pattern scanners, run on any universe",
+    "Swing Edge Dashboard": "PRESENTATION · SwingEdge-style my-dashboard shell: header strip, left scanner sidebar, 3-column result card grid",
     "Breakout Scans":       "SCAN · New-high breakout feeds — yfinance 6M–10Y or TradingView",
     "High-Growth Screener": "SCAN · Quality growth names on ROE / ROCE / OPM floors",
     "SVP Structure":        "SIGNAL (bystander) · Volume-profile structure — not in the shortlist ranking",
     "Market Sentiment":     "SCAN · market · 0–100 composite regime gauge, with coverage",
     "India Market Intel":   "SCAN · market · Bulk & block deals, insider trades, gap scanner",
+    "Indices Overview":     "CONTEXT · Per-index multi-period returns, excess vs Nifty 500, drawdown, 20D vol",
+    "Stock Comparison":     "CONTEXT · Two NSE stocks side by side — recorded metrics, fundamentals, 52W range, candles",
     "OI Momentum":          "SCAN · market · Open-interest build-up and unwinding",
     "Market Health":        "CONTEXT · Breadth under the 200 EMA per index + a weighted health score (unmeasured priors)",
     "Glossary":             "REFERENCE · Plain-English guide to every term, in learning order",
@@ -1573,8 +1575,6 @@ def _scanner_fetch_fn(scanner_name: str):
     return cached_fetch_ohlcv
 
 
-
-
 # ── Market-health gate (Crash-Proof Filter A) caches ──────────────────────────
 #: Basket size for the two stock-level conditions. 60 liquid names is enough for
 #: a breakout sample without another 200-symbol fan-out at Yahoo.
@@ -1748,18 +1748,6 @@ def cached_latest_sentiment():
         }
     except Exception:
         return None
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -3007,7 +2995,10 @@ _ov_cards = [
         "active alerts firing",
         tone="warn" if triggered_count else "neutral"),
 ]
-_slots = dpages.home_header(_ov_cards, current_page == "Home")
+_slots = dpages.home_header(
+    [] if current_page == "Stock Comparison" else _ov_cards,
+    current_page == "Home",
+)
 
 # ── Regime + today's verdict — ONE card ───────────────────────────────────────
 _show_regime = current_page == "Home"
@@ -4745,6 +4736,32 @@ def _trend_extremes(universe_n: int, top_n: int, near_pct: float):
     }
 
 
+def _spark_png(closes: list[float] | None) -> str | None:
+    """Inline overlay sparkline data URI from stored closes — no live fetch.
+
+    Mirrors the breakout-scan overlay (dashboard_app.py:9243): a 2.0x0.5 in
+    line chart of the closes, latest point as a dot, axes off, transparent.
+    Returns None when there are too few points to draw.
+    """
+    if not closes or len(closes) < 2:
+        return None
+    import base64, io
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(2.0, 0.5), dpi=100)
+    ax.plot(closes, color="#2c7fb8", linewidth=1.0)
+    ax.scatter([len(closes) - 1], [float(closes[-1])], color="#2c7fb8", s=14,
+               zorder=3)
+    ax.axis("off")
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=100, transparent=True, pad_inches=0.02)
+    plt.close(fig)
+    return ("data:image/png;base64,"
+            + base64.b64encode(buf.getvalue()).decode())
+
+
 def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = True) -> None:
     """The four "what moved today" lenses.
 
@@ -4820,7 +4837,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
         _t_52, _t_ath = _tabs[-2], _tabs[-1]
 
         def _tr_table(df, key, pct_col="chg_pct", pct_label="Last · Day", pct_plain=False):
-            """One lens as B-180 hover rows; the chart-icon table if unavailable."""
+            """One lens as B-180 hover rows; the chart-icon table if unavailable.
+
+            Rows get an inline overlay sparkline (ImageColumn "Chart") built from
+            the stored 1-month closes — no live fetch; symbols with no stored
+            spark read blank rather than failing. Mirrors the breakout-scan
+            overlay (dashboard_app.py:9243).
+            """
             if df is None or df.empty:
                 st.info("Nothing qualifies in this session.")
                 return
@@ -4840,6 +4863,14 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
             if "turnover_prev" in out.columns:
                 out["turnover_prev"] = out["turnover_prev"] / 1e7
             import watch_rail as _wr
+            _sparks = _wr.read_sparks()
+            # Overlay sparkline per row from stored closes (no extra fetch).
+            spark_uri = {
+                str(r["symbol"]): _spark_png(_sparks.get(str(r["symbol"])))
+                for _, r in out.iterrows()
+            }
+            out.insert(0, "Chart", out["symbol"].map(spark_uri))
+            out.insert(1, "Analyze", out["symbol"].map(_analyze_url))
             if dpages.home_scan_table(out, _wr.trend_columns(out, pct_col),
                                       key=f"{key_prefix}_{key}", close_col="close",
                                       pct_col=pct_col, pct_label=pct_label,
@@ -4860,7 +4891,11 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
             drop = [c for c in ("reasons", "avg_volume", "baseline_days", "trade_date",
                                 "n_deals", "churn_share", "pct_mcap", "bars") if c in out.columns]
             out = out.drop(columns=drop)
-            st.dataframe(out, width="stretch", hide_index=True, column_config=colcfg)
+            colcfg["Chart"] = st.column_config.ImageColumn(
+                "Chart", width="small",
+                help="Overlay sparkline — stored 1-month close, no live fetch")
+            st.dataframe(out, width="stretch", hide_index=True,
+                         column_config=colcfg)
 
         # The range lenses have no day move: the % slot is the distance to the
         # extreme the list is ranked on.
@@ -4888,9 +4923,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                 st.caption("**EOD bhavcopy** — the live intraday feed was "
                            "unreachable, so these are last session's closes.")
             st.markdown("**Top gainers**")
-            _tr_table(_mv["gainers"], "tr_gain")
+            with st.container(border=True):
+                dpages.band_title("Price Movers · Top gainers")
+                _tr_table(_mv["gainers"], "tr_gain")
             st.markdown("**Top losers**")
-            _tr_table(_mv["losers"], "tr_lose")
+            with st.container(border=True):
+                dpages.band_title("Price Movers · Top losers")
+                _tr_table(_mv["losers"], "tr_lose")
             # The caveat belongs ON the page, not in a wiki drawer. B-67,
             # tools/movers_edge.py, 1,215 sessions of NIFTY-500 (2021-2026).
             st.caption(
@@ -4915,6 +4954,8 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                                  for k, n in _tal.items() if n)
                     + ".  Each spike is attributed to a filing, prop churn, deal activity, "
                       "or nothing — the list answers *why*, not only *what*.")
+            with st.container(border=True):
+                dpages.band_title("Volume Anomaly · Cause-attributed spikes")
                 _tr_table(_vol["rows"], "tr_spike", pct_col="day_pct",
                           pct_label="Close · Day")
 
@@ -5002,9 +5043,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                        + (f" · {_w.get('n_cash_equivalents', 0)} cash-equivalent ETFs excluded"
                           if _w.get("n_cash_equivalents") else "") + ".")
             st.markdown("**At / near 52-week highs**")
-            _tr_table(_w["highs"], "tr_52h", **_TO_HIGH)
+            with st.container(border=True):
+                dpages.band_title("52 Week High Low · Near highs")
+                _tr_table(_w["highs"], "tr_52h", **_TO_HIGH)
             st.markdown("**At / near 52-week lows**")
-            _tr_table(_w["lows"], "tr_52l", **_TO_LOW)
+            with st.container(border=True):
+                dpages.band_title("52 Week High Low · Near lows")
+                _tr_table(_w["lows"], "tr_52l", **_TO_LOW)
 
         with _t_ath:
             with st.spinner(f"Computing all-time extremes over the top {_tr_uni} names…"):
@@ -5017,9 +5062,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                        + ". History is bounded by what yfinance serves, so \"all-time\" "
                          "means \"as far back as the feed goes\".")
             st.markdown("**At / near all-time highs**")
-            _tr_table(_a["highs"], "tr_ath", **_TO_HIGH)
+            with st.container(border=True):
+                dpages.band_title("All Time High Low · Near highs")
+                _tr_table(_a["highs"], "tr_ath", **_TO_HIGH)
             st.markdown("**At / near all-time lows**")
-            _tr_table(_a["lows"], "tr_atl", **_TO_LOW)
+            with st.container(border=True):
+                dpages.band_title("All Time High Low · Near lows")
+                _tr_table(_a["lows"], "tr_atl", **_TO_LOW)
 
         st.divider()
         st.caption(
@@ -6534,7 +6583,12 @@ if current_page == "Scanner Hub":
     
     # Beginner-friendly help
     help_panels.render("scanner_hub")
-    __import__("scanner_plans").render()      # PR-2 · trade-plan coverage census
+    # PR-2 · trade-plan coverage census. Wrapped so a help-panel glitch or a
+    # corrupt census cache can never kill the rest of the Scanner Hub page.
+    try:
+        __import__("scanner_plans").render()
+    except Exception as _exc:
+        _log.warning("scanner_hub help/census render failed: %s", _exc)
 
 
     # ── Scanner card grid (full-width, replaces left panel) ──────────────────
@@ -9025,6 +9079,43 @@ if current_page == "Breakout Scans" and st.session_state.get("bscan_src") == _BK
                         "short_10y": len(bks.short_history(_fr, 2520)),
                         "short_5y": len(bks.short_history(_fr, 1260)),
                     }
+                    # Inline sparkline for every result symbol (built from the
+                    # history we already downloaded — no extra fetch). Red dashed
+                    # line marks the breakout level; dot is the latest close.
+                    import base64, io
+                    import matplotlib
+                    matplotlib.use("Agg")
+                    import matplotlib.pyplot as plt
+                    _sparks = {}
+                    for r in st.session_state["bks_results"]["rows"]:
+                        f = _fr.get(r["symbol"])
+                        if f is None or f.empty or "close" not in f.columns:
+                            continue
+                        close = f["close"].dropna()
+                        if len(close) < 2:
+                            continue
+                        fig, ax = plt.subplots(figsize=(2.0, 0.5), dpi=100)
+                        ax.plot(close.values, color="#2c7fb8", linewidth=1.0)
+                        lvl = r.get("broke_level")
+                        if lvl is not None:
+                            try:
+                                ax.axhline(float(lvl), color="#d62728",
+                                           linewidth=0.7, linestyle=(0, (4, 4)),
+                                           alpha=0.75)
+                            except (TypeError, ValueError):
+                                pass
+                        ax.scatter([len(close) - 1], [float(close.iloc[-1])],
+                                   color="#2c7fb8", s=14, zorder=3)
+                        ax.axis("off")
+                        fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+                        buf = io.BytesIO()
+                        fig.savefig(buf, format="png", dpi=100,
+                                    transparent=True, pad_inches=0.02)
+                        plt.close(fig)
+                        _sparks[r["symbol"]] = ("data:image/png;base64,"
+                                                + base64.b64encode(
+                                                    buf.getvalue()).decode())
+                    st.session_state["bks_sparklines"] = _sparks
                 except Exception as exc:
                     st.error(f"Breakout scan failed: {exc}")
 
@@ -9044,8 +9135,9 @@ if current_page == "Breakout Scans" and st.session_state.get("bscan_src") == _BK
                 st.info("No stock cleared the selected durations today.")
             else:
                 _bdf = pd.DataFrame(_res["rows"])
+                _sparks = st.session_state.get("bks_sparklines", {})
                 _bdf.insert(0, "Chart", _bdf["symbol"].map(
-                    lambda s: f"http://localhost:5001/?symbol={s}.NS&tf=1d"))
+                    lambda s: _sparks.get(s)))
                 _bdf.insert(1, "Analyze", _bdf["symbol"].map(_analyze_url))
                 _bdf = _bdf.rename(columns={
                     "symbol": "Symbol", "longest": "Longest", "tiers": "Cleared",
@@ -9061,8 +9153,9 @@ if current_page == "Breakout Scans" and st.session_state.get("bscan_src") == _BK
                 st.dataframe(
                     _bdf[_keep], width="stretch", hide_index=True,
                     column_config={
-                        "Chart": st.column_config.LinkColumn(
-                            "Chart", display_text="Open Chart", width="small"),
+                        "Chart": st.column_config.ImageColumn(
+                            "Chart", width="small", help="Sparkline — close over "
+                            "the scanned history, red dashed line = breakout level"),
                         "Analyze": _analyze_colcfg(),
                         "% Chg": st.column_config.NumberColumn(format="%.2f%%"),
                         "Above %": st.column_config.NumberColumn(format="%.1f%%"),

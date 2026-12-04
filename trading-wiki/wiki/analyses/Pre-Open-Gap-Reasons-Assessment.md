@@ -334,7 +334,15 @@ through the bhavcopy backfill before giving any reason tier more weight than "co
 - **Snapshot persistence.** At 10:18 IST the endpoint still served `30-Nov-2026 09:08:24`. Whether it holds through the evening (the job runs 19:30–20:30 IST) is checked by the first scheduled run. The job takes its trade date from the feed, so a wrong-day snapshot cannot be mis-filed.
 - **Deals history.** `/api/historical/bulk-deals` returns HTML, so it is not usable. `/api/historicalOR/bulk-block-short-deals?optionType=bulk_deals|block_deals&from=&to=` returns JSON by date: 70 bulk and 11 block deals for 27-Nov, with fields `BD_DT_DATE, BD_SYMBOL, BD_CLIENT_NAME, BD_BUY_SELL, BD_QTY_TRD, BD_TP_WATP`. **T1b is enabled**, reading the previous session's deals.
 - **Announcements depth.** The date-ranged stream returns 2,772 rows for 9–15 Jan 2024 and 728 for 8–10 Mar 2021, so a multi-year §8 backfill is feasible.
-- Still to come: coverage rates after 20+ captured sessions, and the §8 study verdict.
+**Phases 0–3 built, 2026-11-30 (B-209).** The card is on Home → What moved today, and `preopen_daily` runs at 10:00 ET.
+- First live run: 2,348 rows, 14 on the card. Primary reasons were T1 3, T2 1, NONE 10 (71% no reason on record), against the 29% "any filing" seen for liquid names in §3.
+- The ex-date gate worked on real data: TECHM and INTERARCH were moved out of the ranking into notes.
+- Still pending:
+  - Phase 4: the impact graph (ontology).
+  - Phase 5: T3 "Likely" cues and T5 LLM phrasing.
+  - Phase 6: the pre-registered study.
+  - Coverage rates after 20+ captured sessions.
+  - Whether the snapshot is still served at 10:00 ET. The first scheduled run answers this.
 
 ## Related Pages
 

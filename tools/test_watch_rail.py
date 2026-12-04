@@ -323,3 +323,29 @@ def test_cpr_rows_fill_the_rail_slots():
     assert (r["close"], r["day_pct"]) == (1004.4, 6.69)
     assert r["extra"]["RVOL"] == 3.16 and r["extra"]["Bias"] == "bullish"
     assert r["extra"]["Band"] is None
+
+
+# ── Filter is visible, clearable, and does not follow you to another list ──────
+# Since 5880dce a typeahead pick was kept in session state while the box redrew
+# empty, so a filter set on one list silently emptied every other list
+# ("No names match.") with no way to clear it.
+
+def test_rail_filter_kept_on_the_list_it_was_set_on():
+    assert wr.rail_filter("RELIANCE", "Information Technology", "Information Technology") == "RELIANCE"
+
+
+def test_rail_filter_dropped_after_a_list_switch():
+    assert wr.rail_filter("RELIANCE", "Information Technology", wr.WATCHLIST_KEY) == ""
+
+
+def test_rail_filter_without_a_recorded_list_is_dropped():
+    # A filter left over from before this fix (no list recorded) must not stick.
+    assert wr.rail_filter("RELIANCE", wr.WATCHLIST_KEY, None) == ""
+
+
+def test_rail_filter_empty_stays_empty():
+    assert wr.rail_filter("", wr.WATCHLIST_KEY, wr.WATCHLIST_KEY) == ""
+
+
+def test_filter_chip_label_names_the_filter():
+    assert wr.filter_chip_label("RELIANCE") == "✕ Filter: RELIANCE"

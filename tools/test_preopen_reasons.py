@@ -62,6 +62,15 @@ def test_filing_before_window_start_is_ignored(filings):
     assert t1_reasons([_adj("KEC", 5.1)], filings, narrow) == []
 
 
+def test_same_day_refiling_does_not_erase_the_window_reason(filings):
+    """Newest-first feed: a later same-category KEC filing must not swallow the in-window one."""
+    kec = [f for f in filings if f["symbol"] == "KEC"]
+    refile = dict(kec[0], when="30-Nov-2026 11:15:00")
+    r = t1_reasons([_adj("KEC", 5.1)], [refile] + kec, WIN)
+    assert any(x.tier == "T1" and not x.later_today for x in r)
+    assert any(x.later_today for x in r)
+
+
 def test_noise_filing_gives_no_reason(filings):
     assert t1_reasons([_adj("PCJEWELLER", 3.0)], filings, WIN) == []
 

@@ -223,6 +223,22 @@ def sector_options(sector_map: dict[str, str | None],
             + [(f"{s} ({n})", s) for s, n in sorted(counts.items())])
 
 
+def rail_filter(query: str | None, source: str, filter_source: str | None) -> str:
+    """The filter to apply to `source`: only one set while that list was shown.
+
+    A typeahead pick is kept in session state while the box redraws empty, so a
+    filter set on one list used to follow the user to every other list and empty
+    it ("No names match."). Switching lists drops it; so does a leftover filter
+    with no list recorded.
+    """
+    return (query or "") if (query and filter_source == source) else ""
+
+
+def filter_chip_label(query: str) -> str:
+    """The clear-button label that shows the active filter."""
+    return f"✕ Filter: {query}"
+
+
 def _day_pct(close: float, prev: float) -> float:
     return (close - prev) / prev * 100.0 if prev else math.nan
 

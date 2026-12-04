@@ -86,3 +86,9 @@ tools/logs/.health_check_test
 
 # Superpowers brainstorm companion: local server state and auth token
 .superpowers/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*

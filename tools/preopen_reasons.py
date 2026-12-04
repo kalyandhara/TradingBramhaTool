@@ -96,20 +96,26 @@ def t1_reasons(rows, filings: list[dict], window: tuple[datetime, datetime]) -> 
     from filings_watch import filing_key
     syms = {a.row.symbol.strip().upper() for a in rows}
     start, end = window
-    out = []
-    for f in ff.material([r for r in filings if str(r.get("symbol", "")).strip().upper() in syms]):
-        t = _parse_when(f.get("when"))
+    # Split by the window BEFORE de-duplicating: material() keeps the first row per
+    # (symbol, bucket, category), so on a newest-first feed a same-day refiling would
+    # otherwise erase the pre-auction filing that is the actual reason.
+    in_win, later = [], []
+    for r in filings:
+        if str(r.get("symbol", "")).strip().upper() not in syms:
+            continue
+        t = _parse_when(r.get("when"))
         if t is None:
             continue
         if start <= t <= end:
-            later = False
+            in_win.append(r)
         elif t > end and t.date() == end.date():
-            later = True
-        else:
-            continue
-        out.append(ReasonRow(f["symbol"].strip().upper(), "T1", f["bucket"], f["headline"],
-                             filing_key(f), f.get("pdf") or None, "rule:nse_filings_feed.material",
-                             "high", later_today=later))
+            later.append(r)
+    out = []
+    for group, is_later in ((in_win, False), (later, True)):
+        for f in ff.material(group):
+            out.append(ReasonRow(f["symbol"].strip().upper(), "T1", f["bucket"], f["headline"],
+                                 filing_key(f), f.get("pdf") or None, "rule:nse_filings_feed.material",
+                                 "high", later_today=is_later))
     return out
 
 

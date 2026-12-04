@@ -368,8 +368,10 @@ def test_the_registry_counts_parse_without_importing_the_modules():
     # 26 -> 25 on 2026-10-25 (f39c0c4 merged Predictive Analysis into Stock Analyzer).
     # 25 -> 26 on 2026-11-22 (Market Health added under Market Intel).
     # 26 -> 25 on 2026-11-29 (Other Screeners removed from Screening).
+    # 25 -> 28 on 2026-11-30 (Indices Overview b5ee257 + Stock Comparison 75c8ee8
+    # under Market Intel; Swing Edge Dashboard f5d3cb5 under Screening).
     assert cl._count_symbol("dashboard_app.py", "PAGE_GROUPS",
-                            "sum_of_list_values") == 25
+                            "sum_of_list_values") == 28
 
 
 def test_a_missing_registry_file_is_silent_not_an_error(tmp_path, monkeypatch):

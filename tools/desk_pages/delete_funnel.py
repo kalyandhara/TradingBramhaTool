@@ -4,9 +4,10 @@ The technofunda 8-filter subtractive sieve (B-38): each filter can only DELETE;
 survivors are a shortlist, not a buy list. The chart legs (F6-F8) are backtested
 separately (funnel_backtest.py); the fundamental legs are gathered live.
 
-`cached_fetch_ohlcv`, `cached_fetch_nifty50`, `cached_fundamentals_deep` and
-`cached_red_flags` live in `desk_data` (shared with the monolith, so this page
-never imports dashboard_app) — everything else is imported for itself. The
+The shared caches (`cached_fetch_ohlcv`, `cached_fetch_nifty50`,
+`cached_fundamentals_deep`, `cached_red_flags`, `cached_fetch_bhavcopy_universe`)
+come from `desk_data`, never from `dashboard_app`: importing the monolith from a page re-runs the whole app inside
+render() and crashes on duplicate widget keys. The
 page-private helpers (`_FUNNEL_TONE`, `_funnel_bench_12m`, `_funnel_context`,
 `_render_funnel_survivor`) move verbatim with the body.
 """
@@ -22,10 +23,10 @@ import portfolio_db as db
 import report_style as rs
 import technofunda_funnel as tff
 from desk_data import (
-    cached_fundamentals_deep,
     cached_fetch_bhavcopy_universe,
     cached_fetch_nifty50,
     cached_fetch_ohlcv,
+    cached_fundamentals_deep,
     cached_red_flags,
 )
 

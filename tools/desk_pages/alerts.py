@@ -3,10 +3,10 @@
 Checked on-demand each time this dashboard loads/refreshes — no background
 process or push notifications, consistent with the manual-trigger model.
 
-`check_alert` and `compute_portfolio_summary` live in `desk_data`, shared
-with the monolith (Home's overview card also reads the summary), so this page
-never imports dashboard_app. Everything else the body touches is imported here
-for itself.
+`check_alert` and `compute_portfolio_summary` come from `desk_data`, never
+from `dashboard_app`: importing the monolith from a page re-runs the whole app
+inside render() and raises `StreamlitDuplicateElementKey`. The summary is
+recomputed on every render so it never goes stale after a position changes.
 """
 from __future__ import annotations
 

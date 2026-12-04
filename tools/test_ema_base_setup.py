@@ -84,8 +84,13 @@ def test_high_red_volume_penalises():
         assert hit["scores_detail"]["volume_dryup"] <= 8
 
 
-def test_description_says_unmeasured():
-    assert "UNMEASURED" in sc.SCANNERS[NAME]["description"]
+def test_description_says_measured():
+    # Was UNMEASURED until B-116 (5f26ffc, 2026-11-30) measured it: no edge,
+    # significantly negative. The card must carry the measured verdict, not a
+    # claim that it was never tested.
+    desc = sc.SCANNERS[NAME]["description"]
+    assert "MEASURED by B-116" in desc
+    assert "UNMEASURED" not in desc
 
 
 def test_enrich_hook_is_registered():

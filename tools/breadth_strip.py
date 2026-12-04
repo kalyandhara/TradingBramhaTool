@@ -32,10 +32,17 @@ back-filled to 50/50: an unknown breadth is not a balanced one.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 import report_style as rs
+
+IST = ZoneInfo("Asia/Kolkata")
+#: NSE equity session, all times IST.
+MARKET_OPEN = time(9, 15)
+MARKET_CLOSE = time(15, 30)
 
 #: Bars 2-4 are measured over this index. 500 names in one batched yfinance
 #: call (~10s), which is why the whole strip is cached rather than recomputed
@@ -44,6 +51,10 @@ UNIVERSE = "nifty500"
 UNIVERSE_LABEL = "NIFTY 500"
 #: 52 weeks of NSE sessions.
 LOOKBACK_52W = 250
+
+#: Last history fetch, reused after hours so breadth is not recalculated when
+#: nothing can change until the next session.
+_static_hist: dict[str, pd.DataFrame] | None = None
 #: 2y, not 1y: a 1y fetch returns ~248 sessions, one short of LOOKBACK_52W, so
 #: the New High / New Low bar read DATA N/A for every name. 2y also leaves the
 #: 200 SMA a full window on names that listed inside the last two years.
@@ -467,13 +478,40 @@ def fetch_history() -> dict[str, pd.DataFrame]:
         return {}
 
 
+def is_after_hours() -> bool:
+    """True when the NSE equity session is closed (before open or after close).
+
+    All datetimes are naive IST — the machine runs on US Eastern time, so
+    nothing here reads the local clock; the caller passes an IST now.
+    Breadth inputs (bhavcopy, index closes) cannot change outside the session,
+    so the strip reuses its last fetch instead of re-downloading NIFTY 500.
+    """
+    now = datetime.now(IST).time()
+    return not (MARKET_OPEN <= now <= MARKET_CLOSE)
+
+
 def cached_history() -> dict[str, pd.DataFrame]:
     """`fetch_history` behind one 15-minute cache, shared by the verdict card's
-    quadrant row and the strip, so Home downloads the NIFTY 500 once."""
+    quadrant row and the strip, so Home downloads the NIFTY 500 once.
+
+    After hours the last fetch is reused verbatim — breadth is frozen until the
+    next session, so refetching ~500 symbols on every Home load is pure waste.
+    """
+    global _static_hist
     import streamlit as st
 
-    return st.cache_data(
-        ttl=900, show_spinner="Measuring NIFTY 500 breadth …")(fetch_history)()
+    if is_after_hours():
+        if _static_hist is not None:
+            return _static_hist
+        # First load after hours (e.g. desk left open overnight): fetch once,
+        # then serve it without further refetching for the rest of the day.
+        hist = st.cache_data(ttl=900, show_spinner="Measuring NIFTY 500 breadth …")(
+            fetch_history)()
+        _static_hist = hist
+        return hist
+
+    return st.cache_data(ttl=900, show_spinner="Measuring NIFTY 500 breadth …")(
+        fetch_history)()
 
 
 def index_members(index: str) -> set[str]:
