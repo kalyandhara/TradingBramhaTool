@@ -65,6 +65,7 @@ import pathlib
 import re
 import sys
 import tokenize
+from cache_paths import CACHE_ROOT
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -289,7 +290,7 @@ def _scan(paths: list[pathlib.Path], pats: list[str],
 #: indexed is visible rather than silently uncheckable.
 STATE_LABEL = re.compile(r"\bunmeasured\b|\bunvalidated\b|\bnot (?:yet )?measured\b", re.I)
 
-VERDICT_DIR = HERE / "cache" / "b19_verdicts"
+VERDICT_DIR = CACHE_ROOT / "b19_verdicts"
 
 
 def _scanner_descriptions(path: pathlib.Path | None = None) -> list[tuple[str, int, str]]:

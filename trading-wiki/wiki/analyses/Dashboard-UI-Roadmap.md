@@ -17,7 +17,7 @@ related: [sources/MarketTerminal-UI-Reference, sources/Fingrad-Trading-Infograph
 ## Current State (grounded, 2026-07-19)
 
 **Shipped** — 17 pages across 5 sidebar groups (`PAGE_GROUPS` in [dashboard_app.py](tools/dashboard_app.py)):
-- **Screening:** Screener · Other Screeners · Scanner Hub · Breakout Screener · High-Growth Screener · TradingView Screener
+- **Screening:** Screener · Scanner Hub · Breakout Screener · High-Growth Screener · TradingView Screener
 - **Market Intel:** Market Sentiment · India Market Intel
 - **Research:** Stock Analyzer (+ Setup Intelligence panel, MACD, CANSLIM RS) · Sector Map · Astro Timing · Telegram Signals
 - **Portfolio & Risk:** Portfolio · Watchlist · Alerts — **Ops:** Pipeline Log

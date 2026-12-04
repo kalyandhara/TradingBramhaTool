@@ -21,6 +21,7 @@ import pandas as pd
 from scipy import stats
 
 import residual_momentum_study as b175
+from cache_paths import CACHE_ROOT
 
 N_SYMBOLS, DAYS = b175.N_SYMBOLS, b175.DAYS
 STEP, H, WARM, LOOK = b175.STEP, b175.H, b175.WARM, b175.LOOK
@@ -29,7 +30,7 @@ MIN_FEATURES = 6
 GAP = 2            # train only on rebalance dates <= t - GAP (1 purge + 1 embargo)
 MIN_TRAIN = 24
 ALPHA = 0.025      # Bonferroni over the two models
-OUT = Path(__file__).resolve().parent / "cache" / "ml_cross_section_study.json"
+OUT = CACHE_ROOT / "ml_cross_section_study.json"
 
 
 def build_panel():

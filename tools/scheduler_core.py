@@ -24,6 +24,7 @@ CLI (read-only unless you pass register/remove/run):
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -38,10 +39,26 @@ LOG_DIR = HERE / "logs"
 
 # Match the interpreter the existing daily-scanner task uses.
 PYTHON_EXE = r"C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
+CONHOST = r"C:\Windows\System32\conhost.exe"   # runs task .bat files windowless
+
+
+_SYSTEM_NODE = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs" / "node.exe"
 
 
 def _node_exe() -> str:
-    return shutil.which("node") or "node"
+    """The node a scheduled .bat should call — a path that outlives this shell.
+
+    In an fnm shell, PATH's node is fnm_multishells\\<pid>_<ts>\\node.exe, a
+    link deleted when that shell closes; baking it into alert_watcher.bat broke
+    the scheduled job (2026-11-27). Prefer the system install, else resolve an
+    fnm link to the real installation it points at.
+    """
+    if _SYSTEM_NODE.is_file():
+        return str(_SYSTEM_NODE)
+    found = shutil.which("node")
+    if found and "fnm_multishells" in found.lower():
+        found = os.path.realpath(found)
+    return found or "node"
 
 
 @dataclass
@@ -57,6 +74,7 @@ class JobSpec:
     default_end: str = "15:45"      # interval window end (HH:MM, 24h)
     default_interval: int = 15      # interval minutes
     elevate: bool = False           # /rl HIGHEST (needs admin to register)
+    days: str = "MON,TUE,WED,THU,FRI"   # weekly-trigger days (/d); see _TRADING_DAYS
 
     @property
     def bat_path(self) -> Path:
@@ -72,19 +90,31 @@ JOBS: dict[str, JobSpec] = {
     "alert_watcher": JobSpec(
         id="alert_watcher",
         label="Alert Bot (SVP / indicator signals)",
-        desc="Runs the alert engine each interval during market hours, evaluating "
-             "the live SVP/indicator signals for the watchlist and firing on "
-             "pattern-buildup transitions. Delivery per alert_config.json.",
+        desc="Runs the alert engine every interval, round the clock. Each symbol "
+             "is evaluated only while its market is open (NSE 09:15-15:45 IST, "
+             "crypto always), firing on pattern-buildup transitions. Delivery "
+             "per alert_config.json. Starts chart_server first if it is down.",
         task_name="TradingBramha-AlertWatcher",
         kind="interval",
-        command=f'"{_node_exe()}" "{HERE / "alert_watcher.js"}" --once',
-        default_time="09:15", default_end="15:45", default_interval=15,
+        # Through chart_supervisor (SBC_Tool-j0x): the watcher reads candles from
+        # chart_server, which used to start only with the desk, so runs went
+        # BLIND whenever the desk was closed. `ensure` starts it when :5001 is
+        # down and passes the watcher's own exit code through.
+        command=(f'"{PYTHON_EXE}" "{HERE / "chart_supervisor.py"}" ensure -- '
+                 f'"{_node_exe()}" "{HERE / "alert_watcher.js"}" --once'),
+        # All day, every day: the watcher gates each symbol on ITS market's
+        # clock (NSE 09:15-15:45 IST; crypto never). A local "09:15-15:45" was
+        # 18:45-01:15 IST on this US-Eastern machine, i.e. after the close.
+        default_time="00:00", default_end="23:59", default_interval=15,
+        days="MON,TUE,WED,THU,FRI,SAT,SUN",
     ),
     "daily_scanner": JobSpec(
         id="daily_scanner",
         label="Daily Scanner Suite",
-        desc="Runs the full pattern-scanner suite after market close and writes a "
-             "dated results JSON. Also configurable from Scanner Hub.",
+        desc="Runs every registered scanner after market close over the top-300 "
+             "bhavcopy universe, writes a dated results JSON, and saves each "
+             "scanner's hits to the Scanner Hub cache (Cached results). Also "
+             "configurable from Scanner Hub.",
         task_name="TradingBramha-DailyScanner",
         kind="daily",
         command="",                 # owned by scanner_daily.bat
@@ -173,18 +203,132 @@ JOBS: dict[str, JobSpec] = {
         # and it is the slowest job after the snapshot refresh.
         default_time="16:45",
     ),
-    "batch_screener": JobSpec(
-        id="batch_screener",
-        label="Batch Screener (Category-Based)",
-        desc="Runs all screeners in category-based batches (Entry, Trend, Risk, Pattern), "
-             "aggregates confluence, and generates segregated reports (Entry, Risk, Confluence). "
-             "Replaces the older scanner_daily_runner. ~15-20 min for universe 500.",
-        task_name="TradingBramha-BatchScreener",
+    "rec_audit": JobSpec(
+        id="rec_audit",
+        label="Recommendation Audit",
+        desc="Re-scores every past Opportunity Hub pick against NIFTY 500, Smallcap "
+             "250 and its sector index (entry = next open) and stores it in "
+             "rec_audit.db for the Recommendation Audit page. Also rewrites "
+             "reports/audit/YYYY-MM.md, so each month's last run freezes that "
+             "month's report. ~3 min.",
+        task_name="TradingBramha-RecAudit",
         kind="daily",
-        command="",  # owned by scanner_batch.bat
-        managed_bat=False,
-        default_time="16:25",  # Between opportunity_daily (16:20) and sentiment_daily (16:30)
+        command=f'"{PYTHON_EXE}" "{HERE / "rec_audit_job.py"}"',
+        # After opportunity_daily (16:20) has saved today's picks.
+        default_time="17:30",
     ),
+    "rec_rescore": JobSpec(
+        id="rec_rescore",
+        label="Pick Re-score",
+        desc="Re-scores every open Opportunity pick (within 63 sessions of entry) "
+             "for the latest NSE session: Overall Rating and its parts, today's "
+             "scanners and full score, and rank in the shortlist's 500-name "
+             "universe. Stores one row per pick per session in rec_audit.db "
+             "(pick_scores) for Pick replay's drift, decay chart and D marker. "
+             "D (rating 15+ below the pick day) is a prior, not a tested signal. "
+             "History accrues forward only. ~10-15 min.",
+        task_name="TradingBramha-RecRescore",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" "{HERE / "rec_rescore_job.py"}"',
+        # After rec_audit (17:30) has rebuilt the episode list, so today's picks
+        # get their day-0 row the same night.
+        default_time="17:45",
+    ),
+    "filings_watch": JobSpec(
+        id="filings_watch",
+        label="Filings Watch (NSE, my names)",
+        desc="Reads today's NSE corporate-filings stream and the latest session's "
+             "bulk/block deals, keeps those on held / watchlist / latest-pick "
+             "names, and emails the ones not sent before (B-198 for deals). Also "
+             "feeds the digest's filings section. A failed filings read exits 2. "
+             "Seconds.",
+        task_name="TradingBramha-FilingsWatch",
+        kind="interval",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "filings_watch.py"}"',
+        # The whole day, not a local "market hours" window: this machine runs on
+        # US Eastern time, and NSE filings land through the IST day and evening
+        # (results are often filed after the close).
+        default_time="00:00", default_end="23:59", default_interval=30,
+    ),
+    "dma_watch": JobSpec(
+        id="dma_watch",
+        label="200-DMA Watch (my names)",
+        desc="B-198. After the NSE close, checks every held / watchlist / "
+             "latest-pick name and emails the ones whose close crossed below "
+             "their 200-day average on the latest session (the cross, not every "
+             "day spent below). Also lands in the digest's Alerts Fired. ~1 min.",
+        task_name="TradingBramha-DmaWatch",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "dma_watch.py"}"',
+        # 08:00 local (US Eastern) is 17:30 IST in summer and 18:30 in winter:
+        # after the 15:30 IST close, with the day's bar final, and the same
+        # calendar weekday as the NSE session it reads.
+        default_time="08:00",
+    ),
+    "preopen_daily": JobSpec(
+        id="preopen_daily",
+        label="Pre-Open Gaps (capture + reasons)",
+        desc="Saves NSE's 09:00–09:08 auction into preopen.db, adjusts ex-date gaps, "
+             "attaches filed / deal / sector-cluster reasons, and back-fills day outcomes "
+             "from the bhavcopy. NSE serves only the latest auction — a missed day is "
+             "lost. ~1 min (first run ~3 min: 20 sessions of turnover history).",
+        task_name="TradingBramha-PreopenDaily",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "preopen_job.py"}"',
+        # 10:00 local (US Eastern) = 20:30 IST winter / 19:30 IST summer: after the
+        # close and the bhavcopy, same weekday as the IST session; NSE still serves
+        # that morning's 09:08 auction snapshot then.
+        default_time="10:00",
+    ),
+    "daily_digest": JobSpec(
+        id="daily_digest",
+        label="Daily Digest Email",
+        desc="Emails the end-of-day digest: market brief, sentiment and verdict, "
+             "the stored shortlist, open positions, today's filings on my names "
+             "and the alerts that fired. Reads what the earlier jobs stored, so "
+             "it runs last.",
+        task_name="TradingBramha-DailyDigest",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" "{HERE / "daily_digest_email.py"}"',
+        # After rec_audit (17:30), the last job that writes something it reads.
+        default_time="17:45",
+    ),
+    "backup": JobSpec(
+        id="backup",
+        label="Backup (DBs + keep-forever cache)",
+        desc="Copies every tools/*.db with SQLite's online backup (consistent "
+             "mid-write), blanks the stored screener session and Gmail app "
+             "password in the copy, zips it to TradingBramha-backup\\db (7 daily, "
+             "4 weekly, 6 monthly), and mirrors the keep-forever cache to "
+             "TradingBramha-backup\\cache. Policy: DATA_RETENTION_POLICY.md. ~1 min.",
+        task_name="TradingBramha-Backup",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "backup.py"}"',
+        # After rec_rescore (17:45, ~15 min), the last job that writes a DB.
+        default_time="18:15",
+        days="MON,TUE,WED,THU,FRI,SAT,SUN",
+    ),
+    "retention": JobSpec(
+        id="retention",
+        label="Data Retention (weekly)",
+        desc="Applies DATA_RETENTION_POLICY.md: ages out re-fetchable cache files, "
+             "gzips scanner snapshots after 14 days, trims job_runs / fetch_log / "
+             "alert feeds and oversized logs, clears the screener profile's render "
+             "cache. Removed files and rows go to retention_trash for 14 days. "
+             "Ledgers and study output are never touched. "
+             "`py -3 tools/retention.py` (no --apply) is the dry run.",
+        task_name="TradingBramha-Retention",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "retention.py"}" --apply',
+        # Sunday, after that night's backup (18:15).
+        default_time="18:45",
+        days="SUN",
+    ),
+    # batch_screener (scanner_batch_runner.py, added 2026-10-12) was listed here
+    # as "replacing" daily_scanner but was never registered and never ran, while
+    # the hub showed it as a second scanner job. Removed from the registry
+    # 2026-10-29; its runner and scanner_batch.bat are kept. daily_scanner is the
+    # nightly scanner run, and it now also fills the Scanner Hub cache.
 }
 
 
@@ -192,44 +336,48 @@ def _scanner_bat() -> Path:
     return HERE / "scanner_daily.bat"
 
 
-def _batch_bat() -> Path:
-    return HERE / "scanner_batch.bat"
-
-
 # ── .bat generation ──────────────────────────────────────────────────────────
+def audited(job_id: str, command: str) -> str:
+    """`command` run through job_audit.py, so the run lands in job_runs."""
+    return f'"{PYTHON_EXE}" "{HERE / "job_audit.py"}" run {job_id} -- {command}'
+
+
 def write_bat(job: JobSpec) -> Path:
     """Write the .bat wrapper for a managed job. Returns the bat path."""
     if not job.managed_bat:
         if job.id == "daily_scanner":
             return _scanner_bat()
-        elif job.id == "batch_screener":
-            return _batch_bat()
-        else:
-            return job.bat_path
+        return job.bat_path
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log = job.log_path
     src = (
         "@echo off\r\n"
         f'set REPO={REPO}\r\n'
         f'set LOG={log}\r\n'
+        # The task's console is cp1252; without this a non-ASCII print kills
+        # a Python job (snapshot_refresh died at step 6/16 every run).
+        'set PYTHONIOENCODING=utf-8\r\n'
         'cd /d "%REPO%"\r\n'
         'echo. >> "%LOG%"\r\n'
         f'echo ===== %DATE% %TIME% -- {job.id} starting ===== >> "%LOG%"\r\n'
-        f'{job.command} >> "%LOG%" 2>&1\r\n'
+        # Every run goes through job_audit, which records it in job_runs (the
+        # Scheduler Hub History tab) and returns the command's own exit code.
+        f'{audited(job.id, job.command)} >> "%LOG%" 2>&1\r\n'
         "if errorlevel 1 (\r\n"
         f'    echo ***** FAILED at %DATE% %TIME% ***** >> "%LOG%"\r\n'
         ") else (\r\n"
         f'    echo ----- ok at %DATE% %TIME% ----- >> "%LOG%"\r\n'
         ")\r\n"
     )
-    job.bat_path.write_text(src, encoding="utf-8")
+    # newline="": src already carries \r\n; text mode would add a second \r.
+    job.bat_path.write_text(src, encoding="utf-8", newline="")
     return job.bat_path
 
 
 # ── schtasks command construction ────────────────────────────────────────────
-#: Weekdays an interval job runs on. NSE trades Mon-Fri, so a market-hours bot
-#: has nothing to do at the weekend and the schedule should say so rather than
-#: firing 26 no-op runs every Saturday and Sunday.
+#: The default `JobSpec.days`. NSE trades Mon-Fri, so after-close jobs have
+#: nothing to do at the weekend. A job that watches 24x7 markets (the alert bot,
+#: for crypto) sets its own days.
 _TRADING_DAYS = "MON,TUE,WED,THU,FRI"
 
 
@@ -272,22 +420,22 @@ def register_argv(job: JobSpec, *, time: str | None = None,
     it will never fire, which is why `status()` returns `next_run` and the hub
     must show it.
     """
-    if job.id == "daily_scanner":
-        bat = _scanner_bat()
-    elif job.id == "batch_screener":
-        bat = _batch_bat()
-    else:
-        bat = job.bat_path
-    argv = ["schtasks", "/create", "/f", "/tn", job.task_name, "/tr", str(bat)]
+    bat = _scanner_bat() if job.id == "daily_scanner" else job.bat_path
+    # Headless (2026-11-23): an Interactive task that starts a .bat opens a
+    # visible cmd window on every run -- AlertWatcher popped one every 15 min.
+    # conhost --headless runs it with no window. conhost always exits 0, so the
+    # task's Last Result no longer reflects the job; job_runs does.
+    tr = f'"{CONHOST}" --headless "{bat}"'
+    argv = ["schtasks", "/create", "/f", "/tn", job.task_name, "/tr", tr]
     if job.kind == "interval":
         st = time or job.default_time
         et = end or job.default_end
         mo = int(interval or job.default_interval)
-        argv += ["/sc", "WEEKLY", "/d", _TRADING_DAYS, "/st", st,
+        argv += ["/sc", "WEEKLY", "/d", job.days, "/st", st,
                  "/ri", str(mo), "/du", _duration(st, et)]
-    else:  # daily
+    else:  # daily — on trading weekdays; /sc DAILY also fired every Sat/Sun
         st = time or job.default_time
-        argv += ["/sc", "DAILY", "/st", st]
+        argv += ["/sc", "WEEKLY", "/d", job.days, "/st", st]
     if job.elevate:
         argv += ["/rl", "HIGHEST"]
     return argv
@@ -310,15 +458,42 @@ def _schtasks(argv: list[str]) -> subprocess.CompletedProcess:
                                            stderr=f"{UNAVAILABLE_MSG} ({e})")
 
 
+def task_settings_ps(task_name: str) -> str:
+    """PowerShell that sets what `schtasks /create` cannot express.
+
+    * StartWhenAvailable — a run missed while the PC slept fires on wake
+      instead of being skipped until tomorrow.
+    * Battery — schtasks' defaults refuse to START on battery and KILL a run
+      when the laptop unplugs; the logs' `^C` lines and runs stuck "running"
+      were this.
+
+    The task object is edited in place rather than replaced with
+    New-ScheduledTaskSettingsSet, which would reset every other setting.
+    """
+    name = task_name.replace("'", "''")
+    return (f"$t = Get-ScheduledTask -TaskName '{name}'; "
+            "$t.Settings.StartWhenAvailable = $true; "
+            "$t.Settings.DisallowStartIfOnBatteries = $false; "
+            "$t.Settings.StopIfGoingOnBatteries = $false; "
+            "Set-ScheduledTask -InputObject $t | Out-Null")
+
+
 def register(job: JobSpec, **kw) -> tuple[bool, str]:
     """CREATE/replace the scheduled task. Persistent OS change — user-triggered."""
     if job.managed_bat:
         write_bat(job)
     argv = register_argv(job, **kw)
     res = _schtasks(argv)
-    if res.returncode == 0:
-        return True, (res.stdout or "").strip() or "Task registered."
-    return False, (res.stderr or res.stdout or "schtasks failed").strip()
+    if res.returncode != 0:
+        return False, (res.stderr or res.stdout or "schtasks failed").strip()
+    msg = (res.stdout or "").strip() or "Task registered."
+    ps = _schtasks(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    task_settings_ps(job.task_name)])
+    if ps.returncode != 0:
+        # Registered and will run; only catch-up/battery tolerance is missing.
+        msg += (" (warning: catch-up/battery settings not applied: "
+                f"{(ps.stderr or ps.stdout or 'powershell failed').strip()})")
+    return True, msg
 
 
 def remove(job: JobSpec) -> tuple[bool, str]:
@@ -357,8 +532,6 @@ def status(job: JobSpec) -> dict:
 def tail_log(job: JobSpec, n: int = 40) -> str:
     if job.id == "daily_scanner":
         p = HERE / "scanner_daily.log"
-    elif job.id == "batch_screener":
-        p = HERE / "scanner_batch.log"
     elif job.managed_bat:
         p = job.log_path
     else:

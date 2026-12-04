@@ -35,8 +35,9 @@ from pathlib import Path
 
 import backtest as bt
 import rule_engine as rengine
+from cache_paths import CACHE_ROOT
 
-RUN_LOG = Path(__file__).resolve().parent / "cache" / "rule_runs" / "runs.jsonl"
+RUN_LOG = CACHE_ROOT / "rule_runs" / "runs.jsonl"
 DEFAULT_SYMBOLS = 300
 DEFAULT_DAYS = 1500
 DEFAULT_WINDOWS = 3

@@ -4,8 +4,7 @@ dashboard_app.py
 Manual-trigger Streamlit dashboard for the screener pipeline + per-stock analyzer.
 
 Wraps the existing CLI tools (screener_pipeline.py, screener_scraper.py,
-multibagger_candidates.py, promoter_profit_surprise.py, nse_shareholding_fetch.py,
-sector_rotation.py, sector_rotation_trail.py, ew_module.py) without duplicating
+nse_shareholding_fetch.py, sector_rotation.py, sector_rotation_trail.py, ew_module.py) without duplicating
 their logic — every tab below just calls the same functions those scripts already
 expose, then renders the result.
 
@@ -14,6 +13,7 @@ Run:  py -3 -m streamlit run tools/dashboard_app.py
 
 import sys
 import csv
+import hmac
 import time as _time
 import json
 import logging
@@ -41,9 +41,8 @@ import timeframe_board as tfb
 import horizon_geometry as hgeo
 import opportunity_hub as oh
 import screener_scraper as ss
-import multibagger_candidates as mb
-import promoter_profit_surprise as pps
 import nse_shareholding_fetch as nse
+import nse_universe as nu
 import sector_rotation as secrot
 import sector_rotation_trail as secrot_trail
 import portfolio_db as db
@@ -56,6 +55,7 @@ import harmonic_patterns as hp
 import sentiment_index as senti
 import market_verdict as mvd
 import index_strip as istrip
+import live_chrome as lc
 import desk_pages as dpages
 from desk_pages.stock_panels import (  # B-171 extraction
     _axis_tone,
@@ -82,6 +82,8 @@ from desk_pages.stock_panels import (  # B-171 extraction
     render_fundamental_signals,
     render_horizon_geometry,
     render_momentum_meter,
+    render_context_ladder,
+    render_event_cascade,
     render_ownership_flow,
     render_pattern_metrics,
     render_red_flags)
@@ -622,10 +624,10 @@ st.markdown(
 # ── Content-width constraint ───────────────────────────────────────────────────
 # layout="wide" is kept so the 5-column metric strip and scanner card grid have
 # room to breathe on large monitors, but raw "wide" fills every pixel edge-to-edge
-# on a 4K/ultrawide display — uncomfortable to read and scan. Clamping the main
-# block container to 1 440 px and centering it gives the best of both: wide-mode
-# Streamlit widgets stay proportional at their natural widths, while the whole
-# column sits comfortably in the viewport center at any resolution above that.
+# on an ultrawide display. The clamp was 1 440 px until 2026-10-22; on a large
+# monitor that used under half the screen and squeezed Home's centre pane to
+# ~830 px, so 10-column scans scrolled sideways. 2 200 px fits those tables and
+# still stops short of edge-to-edge on an ultrawide.
 #
 # The selector [data-testid="stMainBlockContainer"] wraps the entire main-content
 # column that Streamlit renders inside the wide layout. The sidebar is a sibling
@@ -634,7 +636,7 @@ st.markdown(
     """
     <style>
       [data-testid="stMainBlockContainer"] {
-        max-width: 1440px !important;
+        max-width: 2200px !important;
         margin-left: auto !important;
         margin-right: auto !important;
         padding-left: 2rem !important;
@@ -896,11 +898,18 @@ st.markdown(
 # the credential check does not have to be rebuilt — but nobody should assume
 # this flag is protecting anything today.
 #
-# Credentials still come from .streamlit/secrets.toml ([auth] username/password).
+# Credentials come only from tools/.streamlit/secrets.toml ([auth] username/password),
+# which is git-ignored; copy secrets.toml.example to create it. There is no
+# built-in default: with no secrets file, sign-in fails closed.
 def _auth_check(username: str, password: str) -> bool:
-    _u = st.secrets.get("auth", {}).get("username", "bramha")
-    _p = st.secrets.get("auth", {}).get("password", "trading2024")
-    return username == _u and password == _p
+    try:
+        _auth = st.secrets.get("auth", {})
+    except Exception:  # no secrets.toml at all
+        return False
+    _u, _p = _auth.get("username"), _auth.get("password")
+    if not _u or not _p:
+        return False
+    return hmac.compare_digest(username, _u) and hmac.compare_digest(password, _p)
 
 
 def _signin_control() -> None:
@@ -1083,11 +1092,11 @@ def _symbol_jump_from_box() -> None:
 # must match a "if current_page == '...':" block below exactly.
 # ──────────────────────────────────────────────────────────────────────────────
 PAGE_GROUPS = {
-    "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Other Screeners", "Scanner Hub",
+    "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Scanner Hub",
                          "Breakout Scans", "High-Growth Screener", "SVP Structure"],
-    "Market Intel":     ["Market Sentiment", "India Market Intel", "OI Momentum"],
-    "Research":         ["Predictive Analysis", "Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
-    "Portfolio & Risk": ["Portfolio", "Watchlist", "Alerts"],
+    "Market Intel":     ["Market Health", "Market Sentiment", "India Market Intel", "OI Momentum"],
+    "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
+    "Portfolio & Risk": ["Portfolio", "Watchlist", "Alerts", "Recommendation Audit"],
     "Ops":              ["Pipeline Log", "Scheduler Hub"],
 }
 
@@ -1102,7 +1111,6 @@ PAGE_BLURBS = {
     "Delete Funnel":        "SCAN · Technofunda 8-filter noise sieve — deletes to a shortlist",
     "Hidden Treasures":     "SCAN · Small/micro-cap conviction screen — ownership + quality",
     "Screener":             "SCAN — start here · The core NSE screen with the saved pipeline",
-    "Other Screeners":      "SCAN · Ownership pipeline, sector rotation, bulk data",
     # COMPUTED, not typed. This read "24 pattern scanners" against a registry of  # claims-lint: checked B-79
     # 46 -- stale since whenever the 25th shipped, and sitting one hover away
     # from a Home tile that counts the registry correctly (B-79).
@@ -1113,7 +1121,7 @@ PAGE_BLURBS = {
     "Market Sentiment":     "SCAN · market · 0–100 composite regime gauge, with coverage",
     "India Market Intel":   "SCAN · market · Bulk & block deals, insider trades, gap scanner",
     "OI Momentum":          "SCAN · market · Open-interest build-up and unwinding",
-    "Predictive Analysis":  "SIGNAL · Consolidated rating, chart and intel per stock",
+    "Market Health":        "CONTEXT · Breadth under the 200 EMA per index + a weighted health score (unmeasured priors)",
     "Glossary":             "REFERENCE · Plain-English guide to every term, in learning order",
     "Stock Analyzer":       "RESEARCH · Full fundamental + technical deep dive",
     "Sector Map":           "SCAN · sectors · Relative Rotation Graph and sector orbit",
@@ -1123,6 +1131,7 @@ PAGE_BLURBS = {
     "Portfolio":            "RISK · Open positions, capital at risk, heat",
     "Watchlist":            "PLAN · Tracked names and their trade plans",
     "Alerts":               "MONITOR · Price and metric alerts you have armed",
+    "Recommendation Audit": "MONITOR · How every past shortlist pick did since the day it was picked",
     "Pipeline Log":         "MONITOR · What the 4:05 PM batch did, and whether it failed",
     "Scheduler Hub":        "MONITOR · Batch jobs & the live alert bot — schedule, run, monitor",
     "Strategy Hub":         "SIGNAL · Chart patterns, trading strategies, and fundamental scores",
@@ -1134,17 +1143,23 @@ if "current_page" not in st.session_state:
 # Deep-link: a table's "Analyze ↗" link opens ?nav=analyze&symbol=SYM in a new
 # tab. Consume the params once, route to the Stock Analyzer, pre-load the symbol
 # and prime an auto-run, then clear the URL so sidebar navigation isn't pinned.
-# ?nav=predict does the same for Predictive Analysis (Sector Lobby's openers,
-# so they can be right-click -> "Open in new tab" links rather than buttons).
+# ?nav=predict is the old Predictive Analysis link (Sector Lobby's openers,
+# saved bookmarks); that page was merged into the Stock Analyzer, so it lands
+# there too.
 if st.query_params.get("nav") in ("analyze", "predict") and st.query_params.get("symbol"):
     _dl_sym = st.query_params["symbol"].strip().upper()
-    if st.query_params["nav"] == "predict":
-        st.session_state["current_page"] = "Predictive Analysis"
-        st.session_state["pa_symbol"] = _dl_sym
-    else:
-        st.session_state["current_page"] = "Stock Analyzer"
-        st.session_state["selected_symbol"] = _dl_sym
-        st.session_state["last_analyzed"] = _dl_sym   # triggers auto-run in the tab
+    st.session_state["current_page"] = "Stock Analyzer"
+    st.session_state["selected_symbol"] = _dl_sym
+    st.session_state["last_analyzed"] = _dl_sym   # triggers auto-run in the tab
+    st.query_params.clear()
+
+# Deep-link: ?nav=page&page=<name> opens a page from the ribbon — the Multi-Chart
+# replay's "← Back" lands on Recommendation Audit this way when the chart was not
+# opened from the audit tab (otherwise it just closes and returns to that tab).
+_dl_page = uit.page_from_query(st.query_params,
+                               {p for _ps in PAGE_GROUPS.values() for p in _ps})
+if _dl_page:
+    st.session_state["current_page"] = _dl_page
     st.query_params.clear()
 
 # ── Ribbon status: market session + data freshness ──────────────────
@@ -1180,66 +1195,20 @@ def _market_status() -> tuple[str, str, str]:
 
 
 def _batch_freshness() -> str:
-    """Age of the last pipeline run, from the log file's mtime.
+    """Newest evening-batch run from job_runs, and whether it failed.
 
-    The mtime is the honest signal here — it moves whenever the batch writes,
-    whether it succeeded or failed. It says "the pipeline last did something
-    at X", NOT "the data is good"; Pipeline Log is where you check the latter.
+    SBC_Tool-0gv: this used to be pipeline.log's mtime, which the desk's own
+    yfinance error logging moved (screener_pipeline configures root logging on
+    import), so the ribbon showed the last download error, not the last batch.
     """
-    from datetime import datetime as _dt
-    try:
-        ts = sp.LOG_FILE.stat().st_mtime
-    except Exception:
-        return "no batch run yet"
-    age = _dt.now().timestamp() - ts
-    when = _dt.fromtimestamp(ts).strftime("%H:%M")
-    if age < 3600:
-        rel = f"{int(age // 60)}m ago"
-    elif age < 86400:
-        rel = f"{int(age // 3600)}h ago"
-    else:
-        rel = f"{int(age // 86400)}d ago"
-    return f"batch {when} · {rel}"
+    import batch_status
+    return batch_status.current()
 
 
-#: (yahoo ticker, ribbon label). Three is the ceiling: the strip shares a line
-#: with the breadcrumb, and a fourth starts truncating the page name on a laptop.
-_RIBBON_INDICES = [("^NSEI", "NIFTY"), ("^NSEBANK", "BANKNIFTY"), ("^INDIAVIX", "VIX")]
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def _ribbon_quotes(_bucket: int):
-    """Last close and day change for the ribbon indices. ONE yfinance call.
-
-    `_bucket` is a time bucket the caller passes in purely to bust this cache —
-    the long ttl is a backstop, the bucket is the real clock. That indirection
-    buys a refresh cadence that changes with the session (see the call site):
-    a fixed short ttl would re-download the same closed-market numbers all
-    evening, and a fixed long one would freeze the strip during a live session.
-
-    Daily bars, so intraday this is the LAST CLOSE, not a live tick — the same
-    basis as the Nifty stat card on Home. Every failure returns None values and
-    the strip renders "—" rather than a stale or invented number.
-    """
-    try:
-        import yfinance as yf
-        data = yf.download(
-            [t for t, _ in _RIBBON_INDICES], period="7d", interval="1d",
-            progress=False, group_by="ticker", auto_adjust=False, threads=True,
-        )
-    except Exception as e:
-        _log.warning("ribbon quotes fetch failed: %s", e)
-        return [(lbl, None, None) for _, lbl in _RIBBON_INDICES]
-
-    out = []
-    for tkr, lbl in _RIBBON_INDICES:
-        try:
-            closes = data[tkr]["Close"].dropna()
-            last, prev = float(closes.iloc[-1]), float(closes.iloc[-2])
-            out.append((lbl, last, (last - prev) / prev * 100.0))
-        except Exception:
-            out.append((lbl, None, None))
-    return out
+# The ticker tape's quotes (live_chrome.TAPE): ONE yfinance call, daily bars.
+# `_bucket` is the real clock — the caller passes a time bucket so one cached
+# function refreshes every minute in session and every 15 minutes outside it.
+_ribbon_quotes = st.cache_data(ttl=3600, show_spinner=False)(lc.fetch_tape)
 
 
 # ── Horizontal top nav ────────────────────────────────────────────────────────
@@ -1336,25 +1305,6 @@ _mkt_state, _mkt_dot, _mkt_label = _market_status()
 # a quarter-hour once it is not. Passing the bucket in (rather than setting a
 # short ttl) is what lets one cached function have two cadences.
 _q_bucket = int(_time.time() // (60 if _mkt_state in ("LIVE", "PRE-OPEN") else 900))
-_quote_html = ""
-for _lbl, _val, _chg in _ribbon_quotes(_q_bucket):
-    if _val is None:
-        _quote_html += (
-            f'<span style="display:inline-flex;gap:5px;align-items:baseline;">'
-            f'<span style="color:{_T["text_muted"]};font-weight:600;">{_lbl}</span>'
-            f'<span style="color:{_T["absent"]};">—</span></span>'
-        )
-        continue
-    _tone = _T["good"] if _chg >= 0 else _T["risk"]
-    _num = f"{_val:,.0f}" if _lbl != "VIX" else f"{_val:,.2f}"
-    _quote_html += (
-        f'<span style="display:inline-flex;gap:5px;align-items:baseline;">'
-        f'<span style="color:{_T["text_muted"]};font-weight:600;">{_lbl}</span>'
-        f'<span style="color:{_T["text"]};font-variant-numeric:tabular-nums;">{_num}</span>'
-        f'<span style="color:{_tone};font-variant-numeric:tabular-nums;">{_chg:+.2f}%</span>'
-        f'</span>'
-    )
-
 st.markdown(
     f'<div style="display:flex;align-items:center;justify-content:space-between;'
     f'gap:16px;height:30px;font-size:11.5px;margin:0;'
@@ -1365,8 +1315,6 @@ st.markdown(
     f'  </div>'
     f'  <div style="display:flex;align-items:center;gap:14px;white-space:nowrap;'
     f'color:{_T["text_muted"]};">'
-    f'    {_quote_html}'
-    f'    <span style="color:{_T["border_strong"]};">|</span>'
     f'    <span style="display:inline-flex;align-items:center;gap:5px;">'
     f'      <span style="width:6px;height:6px;border-radius:50%;'
     f'background:{_mkt_dot};display:inline-block;"></span>{_mkt_label}</span>'
@@ -1376,6 +1324,8 @@ st.markdown(
     f'</div>',
     unsafe_allow_html=True,
 )
+# The quotes moved off this line into a scrolling tape under it (2026-10-22).
+lc.render_tape(_ribbon_quotes(_q_bucket))
 
 # ── ⌘K / Ctrl-K ───────────────────────────────────────────────────
 # Streamlit gives no keyboard API, and st.markdown strips <script>, so the only
@@ -1440,6 +1390,15 @@ st.iframe(
     """,
     height=1,    # st.iframe rejects 0; a 1px frame is as invisible as the old 0px one
 )
+
+# Predictive Analysis was merged into the Stock Analyzer (2026-10-25). Anything
+# still routing to it — a session open across the deploy, or a jump that sets
+# the old `pa_symbol` key — lands on the merged page with that symbol loaded.
+if st.session_state["current_page"] == "Predictive Analysis":
+    st.session_state["current_page"] = "Stock Analyzer"
+if _pa_legacy_sym := st.session_state.pop("pa_symbol", None):
+    st.session_state["selected_symbol"] = _pa_legacy_sym
+    st.session_state["last_analyzed"] = _pa_legacy_sym
 
 current_page = st.session_state["current_page"]
 
@@ -1693,9 +1652,10 @@ def cached_health_basket(size: int):
 @st.cache_data(ttl=3600, show_spinner=False)
 def cached_fno_symbols() -> set[str]:
     """NSE F&O (derivative-eligible) symbols for the Scanner Hub 'F&O only'
-    filter. Reads tools/cache/fno_symbols.json (bare NSE codes). Returns an
+    filter. Reads <cache>/fno_symbols.json (bare NSE codes). Returns an
     empty set if the file is missing/unreadable, in which case the pill hides."""
-    path = Path(__file__).resolve().parent / "cache" / "fno_symbols.json"
+    from cache_paths import CACHE_ROOT
+    path = CACHE_ROOT / "fno_symbols.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         syms = data["symbols"] if isinstance(data, dict) else data
@@ -2017,41 +1977,57 @@ def snapshot_panel(name: str, *, key: str, compact: bool = False,
                 cached_latest_sentiment.clear()
 
     meta, payload = snapshot_get(name)
-    running = q.is_active(label)
-    last_meta = snapstore.latest_meta(name)          # may be an error row
-    c1, c2 = st.columns([1, 4] if not compact else [1, 3])
-    with c1:
-        if st.button(button_label, key=f"{key}_snap_refresh", width="stretch",
-                     disabled=running,
-                     help=help or f"Recompute {spec.label} now (runs in the "
-                                  f"background; the page stays live)."):
-            snapshot_refresh(name)
-            st.rerun()
-    with c2:
-        bits = []
-        if running:
-            bits.append("⏳ refreshing in the background…")
-        if meta is None:
-            bits.append("**No stored run yet** — press ↻ or wait for the scheduled "
-                        "Report Snapshot Refresh (Scheduler Hub).")
-        else:
-            when = meta.run_at_dt.strftime("%d %b %Y %H:%M")
-            stale = snapstore.is_stale(meta)
-            bits.append(f"Last run **{when}**" + (" · ⚠ older than the last close"
-                                                  if stale else "") +
-                        (f" · {meta.elapsed:.0f}s" if meta.elapsed >= 1 else ""))
-        if last_meta is not None and last_meta.error and (
-                meta is None or last_meta.run_at >= meta.run_at):
-            bits.append(f"⚠ last attempt failed: {last_meta.error}")
-        st.caption(" · ".join(bits))
+
+    @st.fragment
+    def _snapshot_bar(name: str, *, key: str, compact: bool, button_label: str,
+                      help: str | None, meta):
+        """The ↻ button and its status line, as a fragment: a click reruns only this
+        bar, not the page. A full Home rerun took ~40s, during which the page showed
+        a half-rebuilt layout and the scroll jumped away from the panel clicked.
+        The new run appears on the next full rerun, as before."""
+        spec = snapreg.SNAPSHOTS[name]
+        label = _snapshot_job_label(name)
+        q = ui_jobs.get_queue()
+        running = q.is_active(label)
+        last_meta = snapstore.latest_meta(name)          # may be an error row
+        c1, c2 = st.columns([1, 4] if not compact else [1, 3])
+        with c1:
+            if st.button(button_label, key=f"{key}_snap_refresh", width="stretch",
+                         disabled=running,
+                         help=help or f"Recompute {spec.label} now (runs in the "
+                                      f"background; the page stays live)."):
+                snapshot_refresh(name)
+                st.rerun(scope="fragment")
+        with c2:
+            bits = []
+            if running:
+                bits.append("⏳ refreshing in the background…")
+            if meta is None:
+                bits.append("**No stored run yet** — press ↻ or wait for the scheduled "
+                            "Report Snapshot Refresh (Scheduler Hub).")
+            else:
+                when = meta.run_at_dt.strftime("%d %b %Y %H:%M")
+                stale = snapstore.is_stale(meta)
+                dot = lc.fresh_dot(meta.run_at_dt, stale=stale,
+                                   live=_market_status()[0] == "LIVE")
+                bits.append(f"{dot} Last run **{when}**" + (" · ⚠ older than the last close"
+                                                      if stale else "") +
+                            (f" · {meta.elapsed:.0f}s" if meta.elapsed >= 1 else ""))
+            if last_meta is not None and last_meta.error and (
+                    meta is None or last_meta.run_at >= meta.run_at):
+                bits.append(f"⚠ last attempt failed: {last_meta.error}")
+            st.caption(" · ".join(bits))
+
+    _snapshot_bar(name, key=key, compact=compact, button_label=button_label,
+                  help=help, meta=meta)
     return meta, payload
 
 
-# ── "→ Predictive Analysis": hand a whole table over as the candidate set ────
+# ── "→ Stock Analyzer": hand a whole table over as the candidate set ─────────
 # Any table (Home's institutional-volume and volume-shocker lists, the
-# Watchlist) can push its symbols to Research › Predictive Analysis for a
+# Watchlist) can push its symbols to Research › Stock Analyzer for a
 # side-by-side read. The list persists in the settings table so it is still
-# there after a restart, until replaced or cleared on the PA page.
+# there after a restart, until replaced or cleared on the Stock Analyzer.
 _PA_SENT_KEY = "pa_sent_candidates"
 
 
@@ -2074,7 +2050,7 @@ def _pa_sent_save(data: dict | None) -> None:
 
 def _pa_send_button(key: str, source: str, df, symbol_col: str,
                     note_fn=None, *, label: str | None = None) -> None:
-    """One button under a table: make its symbols the Predictive Analysis
+    """One button under a table: make its symbols the Stock Analyzer
     candidate list (replacing the previous sent list) and jump there."""
     if df is None or getattr(df, "empty", True) or symbol_col not in df.columns:
         return
@@ -2094,14 +2070,15 @@ def _pa_send_button(key: str, source: str, df, symbol_col: str,
         items.append({"symbol": sym, "note": note})
     if not items:
         return
-    if st.button(label or f"→ Predictive Analysis ({len(items)})", key=f"{key}_to_pa",
-                 help=f"Open Research › Predictive Analysis with these {len(items)} "
+    if st.button(label or f"→ Stock Analyzer ({len(items)})", key=f"{key}_to_pa",
+                 help=f"Open Research › Stock Analyzer with these {len(items)} "
                       f"names as the candidate list for a side-by-side read."):
         _pa_sent_save({"source": source,
                        "sent_at": datetime.now().isoformat(timespec="minutes"),
                        "items": items})
-        st.session_state["pa_symbol"] = items[0]["symbol"]
-        st.session_state["current_page"] = "Predictive Analysis"
+        st.session_state["selected_symbol"] = items[0]["symbol"]
+        st.session_state["last_analyzed"] = items[0]["symbol"]
+        st.session_state["current_page"] = "Stock Analyzer"
         st.rerun()
 
 
@@ -2369,24 +2346,35 @@ def render_peer_comparison(anchor: str) -> None:
     df, med = res["table"], res["median"] or {}
 
     # ── What group is this, and how honest is it ──
+    src = res.get("source", "yfinance")
     widened = res.get("group_level") == "family"
+    n_group = res.get("n_in_group") or len(df) - 1
     chips = (
         rs.chip("Group", "info", res.get("group_label")) +
-        rs.chip("Names", "neutral", str(len(df))) +
+        rs.chip("Source", "neutral" if src == "yfinance" else "warn",
+                {"screener.in": "screener.in", "yfinance-cross-sector":
+                 "yfinance · cross-sector"}.get(src, "yfinance")) +
+        rs.chip("Names", "neutral",
+                str(len(df)) + (f" of {n_group + 1}" if n_group + 1 > len(df) else "")) +
         (rs.chip("Widened", "warn", f"only {res['n_same_industry']} in {res['industry']}")
-         if widened else "")
+         if widened and src == "yfinance" else "")
     )
+    _top = (f"the {len(df) - 1} largest by market cap of {n_group} in the group"
+            if n_group > len(df) - 1 else "ranked by market cap")
     st.markdown(
         rs.card(
             f'{chips}<div style="font-size:12px;color:{rs.TOKENS["text_body"]};'
             f'margin-top:6px;">'
+            + f'Source: {pcmp.source_label(res)}. '
             + (f'yfinance tags <b>{anchor}</b> as <i>{res["industry"]}</i>, which holds '
                f'only {res["n_same_industry"]} other NSE name(s) — too thin to compare '
                f'against, so the group was widened one rung to <b>{res["group_label"]}</b>. '
                'Read it as a sector-adjacent group, not a like-for-like one. '
-               if widened else
-               f'Peers are the NSE names yfinance tags <i>{res["industry"]}</i>, '
-               'ranked by market cap. ')
+               if widened and src == "yfinance" else
+               f'The NSE-sector search found too few peers for <b>{anchor}</b>, so the '
+               f'group comes from the wider search the Sector Lobby uses; peers are {_top}. '
+               if src != "yfinance" else
+               f'Peers are the NSE names yfinance tags <i>{res["industry"]}</i>, {_top}. ')
             + 'Fundamental axes only — no technical or timing content here, and no '
               'overall peer score: this ranks measured business characteristics, and '
               'none of it is backtested as an edge.</div>'
@@ -2688,57 +2676,15 @@ def render_concalls(data: dict) -> None:
         )
 
 
-_TONE_DOT   = {"good": "🟢", "neutral": "🟡", "bad": "🔴"}
-_TONE_COLOR = {"good": "green", "neutral": "orange", "bad": "red"}
-
-
 # Two years of sessions for the pattern-metrics panel, plus RSI warm-up.
 PM_HISTORY_BARS = 520
 
 
 def render_setup_intelligence(intel) -> None:
-    """Scannable plain-language setup panel derived from the council's evidence."""
-    with st.container(border=True):
-        st.markdown("#### ⭐ Setup Intelligence")
-        st.caption("Structured setup analysis · research only")
-
-        dot = _TONE_DOT.get(intel.status_tone, "⚪")
-        color = _TONE_COLOR.get(intel.status_tone, "gray")
-        st.markdown(f"{dot} **Setup status · :{color}[{intel.status_label}]**")
-
-        # Chips
-        chip_cols = st.columns(len(intel.chips))
-        for col, (label, value, tone) in zip(chip_cols, intel.chips):
-            with col:
-                with st.container(border=True):
-                    st.caption(label.upper())
-                    st.markdown(f"**:{_TONE_COLOR.get(tone, 'gray')}[{value}]**")
-
-        # Factor lists
-        c_bull, c_risk = st.columns(2)
-        with c_bull:
-            with st.container(border=True):
-                st.markdown(":green[**BULLISH FACTORS**]")
-                if intel.bullish_factors:
-                    st.markdown("\n".join(f"- {x}" for x in intel.bullish_factors))
-                else:
-                    st.caption("None detected.")
-        with c_risk:
-            with st.container(border=True):
-                st.markdown(":red[**RISK FACTORS**]")
-                if intel.risk_factors:
-                    st.markdown("\n".join(f"- {x}" for x in intel.risk_factors))
-                else:
-                    st.caption("None detected.")
-
-        st.caption("OVERALL VIEW")
-        st.markdown(intel.overall_view)
-        st.caption(
-            "Derived automatically from historical market data by our research "
-            "algorithms. May be incomplete or inaccurate and can change between "
-            "scans. Research and educational study only — not investment advice "
-            "or a recommendation to buy, sell, or hold any security."
-        )
+    """Scannable plain-language setup panel derived from the council's evidence:
+    status pill, bull/bear balance, signal tiles, factor lists, overall view."""
+    import setup_intel_view as _siv
+    _siv.render(intel)
 
 
 def render_council(bundle, bull, bear, card) -> None:
@@ -3338,6 +3284,19 @@ with _slots.verdict:
                         f'<span class="tb-mono">{regime_info["sma10"]:,.0f}</span> '
                         f'{"above" if _ml else "below"} SMA20 '
                         f'<span class="tb-mono">{regime_info["sma20"]:,.0f}</span>')
+        # The 200-SMA fact the "vs 200 SMA" stat card and the old hero chip
+        # stated separately (RISK-ON beside a red STAND DOWN read as a
+        # contradiction). Here it is one more context fact, dated, inside the
+        # card that owns the decision.
+        if nifty_regime != "Unknown" and nifty_overview is not None:
+            _s200 = float(nifty_overview["close"].rolling(200).mean().iloc[-1])
+            _d = getattr(nifty_overview.index[-1], "strftime", None)
+            bits.insert(0, f'NIFTY <span class="tb-mono">{nifty_last:,.0f}</span>'
+                           # Not "close": intraday this is the forming bar.
+                           + (f' ({_d("%d %b")} bar)' if _d else "")
+                           + f' · <span class="tb-mono">'
+                             f'{(nifty_last - _s200) / _s200 * 100:+.1f}%</span> vs 200 SMA '
+                             f'(<b>{nifty_regime}</b>)')
         return (
             f'<div style="border-top:1px solid {rs.TOKENS["border"]};margin-top:10px;'
             f'padding-top:8px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">'
@@ -3355,6 +3314,18 @@ with _slots.verdict:
     # produced it are a single object. The border colour is where the decision is
     # stated (report_style's `tone` rule — a value's colour states its verdict).
     if _show_regime:
+        # 50/200 SMA breadth over the index constituents. Same cached download as
+        # the breadth strip below, so Home fetches the NIFTY 500 once. Context
+        # only: build_verdict never reads it, and the row is labelled so.
+        # The sub-indices (NIFTY 50 / Bank / Midcap 150 / Smallcap 250) are all
+        # inside the NIFTY 500, so they filter this one download — no history
+        # fetch of their own, only week-cached constituent CSVs.
+        _bhist = bstrip.cached_history()
+        _bsubs = bstrip.sub_universe_members()
+        _breadth_row = bstrip.quadrant_html(
+            bstrip.sma_quadrants(_bhist), bstrip.UNIVERSE_LABEL,
+            as_of=bstrip.last_close_date(_bhist),
+            subs=bstrip.sub_quadrants(_bhist, _bsubs))
         st.markdown(
             rs.card(
                 '<div style="display:flex;align-items:flex-start;gap:16px;">'
@@ -3373,6 +3344,7 @@ with _slots.verdict:
                 f'max <span class="tb-mono">{verdict["max_trades"]}</span> trade(s) today</div>'
                 '</div></div>'
                 + _regime_line()
+                + _breadth_row
                 # Components that could not be measured abstain from the vote (B-1),
                 # so the verdict above was formed on LESS than the full weight. Shown
                 # explicitly — otherwise the only visible difference between a
@@ -3386,6 +3358,7 @@ with _slots.verdict:
                 tone=verdict["tone"]),
             unsafe_allow_html=True,
         )
+        bstrip.render_members(_bhist, _bsubs)
 
     # ── Inline sentiment refresh ────────────────────────────────────────────
     if _show_regime and (_senti_reading is None or (_senti_age or 0) >= 1):
@@ -3470,6 +3443,9 @@ with _slots.verdict:
 # 2026-10-13, which put the day's one decision two-thirds down the first screen.
 # Breadth reads `_senti_reading`, the same object the verdict used, so the two
 # cannot disagree. Everything else lives in index_strip.py / breadth_strip.py.
+# The dark hero band that restated the verdict above the panes is gone: the
+# verdict card is the one place the day's decision is stated. Its market pill
+# lives in the breadcrumb strip and its index tiles in the tape + index strip.
 if _show_regime:
     with _slots.market:
         istrip.render()
@@ -3646,7 +3622,8 @@ def _render_scanner_card(card: dict, scanner_name: str, header_html: str = "") -
     )
 
     # Reasons: warning lines in amber, confirmation lines in green — each on its
-    # own row inside the card body.
+    # own row inside the card body. B-183c's plan-odds line rides at the end.
+    import plan_odds_labels
     reasons_html = "".join(
         (f'<div style="display:flex;align-items:baseline;margin-bottom:4px;'
          f'font-size:12px;color:#b45309;">'
@@ -3657,7 +3634,7 @@ def _render_scanner_card(card: dict, scanner_name: str, header_html: str = "") -
          f'font-size:12px;color:#5c4a3a;">'
          f'<span style="color:#166534;font-weight:700;margin-right:5px;flex-shrink:0;">✓</span>'
          f'{r}</div>')
-        for r in card.get("reasons", [])
+        for r in [*card.get("reasons", []), *plan_odds_labels.card_lines(scanner_name)]
     )
 
     # Score ring only when the card carries a graded score + signal.
@@ -3850,6 +3827,12 @@ def _render_pipeline_card(hit: dict) -> None:
         f'color:{rs.TOKENS["text_body"]};">score '
         f'{(hit.get("rank_score") or 0):.1f}</span></div>'
         f'{_scanner_source_chips(", ".join(hit["scanners"]))}{warn}')
+    # A3: the families' audited record, so a card never reads as untested.
+    import html as _html
+    from desk_pages import rec_audit_page as _rap
+    _tr = _html.escape(_rap.track_record_text(hit["families"]))
+    header_html += (f'<div style="font-size:11px;color:{rs.TOKENS["text_muted"]};'
+                    f'margin-top:4px;">📊 {_tr}</div>') if _tr else ""
     card = dict(hit["best_card"] or {})
     card["symbol"] = sym
     card["overall"] = hit.get("overall")
@@ -3965,7 +3948,7 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
     import money_flow as _mf
 
     if compact:
-        st.markdown("#### 💸 Sector money flow · positive today")
+        st.markdown("#### 💸 Sector money flow · last month")
     else:
         st.markdown("#### 💸 Sector money flow · Chaikin Money Flow")
 
@@ -3986,6 +3969,20 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
 
     cols = grid["columns"]
 
+    import money_flow_chart as _mfc
+    _ridge = _mfc.ridgeline(grid, rs.TOKENS)
+    _ridge_note = ("Daily CMF(21) per sector over the last month, strongest inflow "
+                   "today on top; green above each line is money in, red below is "
+                   "money out. Neighbouring days share 20 of their 21 sessions, so the "
+                   "ridges are smooth by construction: a drift is real, a wiggle is not.")
+
+    if compact and _ridge is not None:
+        st.plotly_chart(_ridge, width="stretch", config={"displayModeBar": False},
+                        key=f"{key_prefix}_ridge")
+        st.caption(_ridge_note + " Where money went, not where it will go — "
+                   "a reading order, not a buy list. Nothing here has been measured.")
+        return
+
     if compact:
         pos = _mf.positive_sectors(grid, top_n=5)
         if pos.empty:
@@ -4002,6 +3999,11 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
         st.caption("Where money went, not where it will go — a reading order, "
                    "not a buy list. Nothing here has been measured.")
         return
+
+    if _ridge is not None:
+        st.plotly_chart(_ridge, width="stretch", config={"displayModeBar": False},
+                        key=f"{key_prefix}_ridge")
+        st.caption(_ridge_note)
 
     # Full grid: red → white → green, clipped at the practical range so ordinary
     # readings use the whole scale instead of hugging white (CMF is bounded ±1
@@ -4105,6 +4107,46 @@ def _earn_cols(symbol, df) -> dict:
         "earn_day": r["earn_day"],
         "earn_d_plus_1": r["earn_d_plus_1"],
     }
+
+
+def _quarter(d: date) -> tuple[int, int]:
+    """Calendar quarter of a date, as (year, 1-4)."""
+    return (d.year, (d.month - 1) // 3 + 1)
+
+
+def _earn_season_cell(past_earn: date | None, df: pd.DataFrame,
+                      nifty: pd.DataFrame) -> str:
+    """B-195 — one results-season cell for a Watchlist row.
+
+    "DD-Mon · ✓ CAR:+2.4%" when there is a cached results date and enough
+    history to compute the d0..d+5 abnormal return vs NIFTY 50
+    (`event_cascade._car_z`); just the date when CAR cannot be computed; blank
+    when there is no calendar at all. The ✓ marks a result that fell this
+    calendar quarter.
+
+    Nothing here is a signal — no entry, stop or target, unmeasured as a
+    ranking input (columns.py spec states this explicitly).
+    """
+    if past_earn is None:
+        return ""
+    try:
+        import event_cascade as _ecasc
+        import event_study as _es
+        when = pd.Timestamp(past_earn)
+        closes = pd.concat(
+            {"stock": df["close"], _es.MARKET: nifty["close"]}, axis=1).dropna()
+        closes.columns = ["stock", _es.MARKET]
+        if closes.empty or len(closes) < 60:
+            return str(past_earn)
+        pr = _es.pair_returns(closes, "stock", _es.MARKET)
+        cz = _ecasc._car_z(pr, when)
+        if cz is None:
+            return str(past_earn)
+        car, _z = cz
+        tick = " ✓" if _quarter(date.today()) == _quarter(past_earn) else ""
+        return f"{past_earn:%d %b}{tick} · CAR {car:+.1f}%"
+    except Exception:
+        return str(past_earn)
 
 
 def _earnings_fill_button(symbols, key: str) -> None:
@@ -4425,33 +4467,42 @@ def _darvas_rows_table(df, key_prefix: str):
         return
     import sector_column as _sc
     out = _sc.attach(df.copy(), "symbol")
-    out = _with_chart_family(out, "symbol")
-    import columns as _cols
-    cfg = dict(_chart_family_colcfg())
-    # One definition per column (B-63a). `multiple` resolves to the shared
-    # `rvol` spec — the same ratio this table labelled "x SMA10" and the
-    # trending tables labelled "x avg vol".
-    cfg.update(_cols.configure_df(out))
-    # Green/red on Chg%. Colour is REDUNDANT here, never load-bearing: the Dir
-    # column already says UP/DOWN and the number carries its own sign, so the
-    # table still reads correctly in greyscale or with colour-blindness — the
-    # same rule gain_loss_badge() follows.
-    def _chg_color(v):
-        if v is None or pd.isna(v):
-            return ""
-        return (f"color:{rs.TOKENS['good']};font-weight:600" if v > 0
-                else f"color:{rs.TOKENS['risk']};font-weight:600" if v < 0
-                else "")
+    # B-180 hover rows: the Home rail's rows and hover chart, with the scan's own
+    # columns. Dir is dropped (the ▲/▼ badge and the sign already say it) and
+    # the five chart-icon columns give way to the hover card.
+    _picked = dpages.home_scan_table(
+        out.sort_values("multiple", ascending=False),
+        [{"key": "multiple", "label": "Vol ×", "fmt": "x", "width": 56},
+         {"key": "sector", "label": "Sector", "fmt": "text", "width": 160}],
+        key=f"{key_prefix}_hv", close_col="close", pct_col="chg_pct")
+    if _picked is None:   # component missing: the plain table, as before
+        out = _with_chart_family(out, "symbol")
+        import columns as _cols
+        cfg = dict(_chart_family_colcfg())
+        # One definition per column (B-63a). `multiple` resolves to the shared
+        # `rvol` spec — the same ratio this table labelled "x SMA10" and the
+        # trending tables labelled "x avg vol".
+        cfg.update(_cols.configure_df(out))
+        # Green/red on Chg%. Colour is REDUNDANT here, never load-bearing: the Dir
+        # column already says UP/DOWN and the number carries its own sign, so the
+        # table still reads correctly in greyscale or with colour-blindness — the
+        # same rule gain_loss_badge() follows.
+        def _chg_color(v):
+            if v is None or pd.isna(v):
+                return ""
+            return (f"color:{rs.TOKENS['good']};font-weight:600" if v > 0
+                    else f"color:{rs.TOKENS['risk']};font-weight:600" if v < 0
+                    else "")
 
-    _show = _cols.formatted(out.style.map(_chg_color, subset=["chg_pct"]))
-    _sel = st.dataframe(_show, width="stretch", hide_index=True, column_config=cfg,
-                        key=f"{key_prefix}_tbl", on_select="rerun",
-                        selection_mode="multi-row")
-    try:
-        _rows = list(_sel.selection.rows)
-    except Exception:
-        _rows = []
-    _picked = [str(df.iloc[i]["symbol"]) for i in _rows if i < len(df)]
+        _show = _cols.formatted(out.style.map(_chg_color, subset=["chg_pct"]))
+        _sel = st.dataframe(_show, width="stretch", hide_index=True, column_config=cfg,
+                            key=f"{key_prefix}_tbl", on_select="rerun",
+                            selection_mode="multi-row")
+        try:
+            _rows = list(_sel.selection.rows)
+        except Exception:
+            _rows = []
+        _picked = [str(df.iloc[i]["symbol"]) for i in _rows if i < len(df)]
 
     _wc1, _wc3, _wc2 = st.columns([1, 1, 2])
     with _wc3:
@@ -4483,13 +4534,21 @@ def _darvas_window(key_prefix: str, *, compact: bool = False):
     default thresholds. Both mountings read the persisted snapshot; ↻ queues a
     background recompute (see snapshot_panel).
     """
-    st.markdown("#### 📊 Volume Shockers · Darvas")
-    st.caption(
+    # Home sets this beside Institutional volume: same title, one caption line,
+    # so the two tables start level. The detail goes under the table instead.
+    _notes = [
         "Chartink's *Volume Shockers (rising volumes) — Darvas* scan, computed "
         "locally: **volume > 2× SMA(volume,10)** *and* a **≥5% move** up or down "
         "vs the previous close. An attention list, not a signal — a box only "
         "breaks on conviction volume, but volume alone is a question, not an entry."
-    )
+    ]
+    if compact:
+        dpages.band_title("Volume Shockers · Darvas (&ge; 2x volume &middot; &ge; 5% move)")
+        st.caption("Volume above twice its 10-day average on a 5% move. "
+                   "An attention list, not a signal.")
+    else:
+        st.markdown("#### 📊 Volume Shockers · Darvas")
+        st.caption(_notes.pop())
     # Chartink applies NO liquidity floor, so its list carries names trading a few
     # thousand shares (SURYALA: 3,061). The floor defaults to 0 here for parity —
     # raise it when you want a list you can actually take size in.
@@ -4553,14 +4612,14 @@ def _darvas_window(key_prefix: str, *, compact: bool = False):
     else:
         _src = ("NSE EOD bhavcopy — yfinance had nothing newer, so this is the "
                 "last completed session.")
-    st.caption(f"Session **{_res.get('trade_date') or '—'}**. " + _src +
-               " Chartink runs intraday — compare like sessions before "
-               "concluding the filters differ.")
+    _notes.append(f"Session **{_res.get('trade_date') or '—'}**. " + _src +
+                  " Chartink runs intraday — compare like sessions before "
+                  "concluding the filters differ.")
     _n_hits = _res.get("n_hits", 0)
     _n_shown = 0 if _res.get("rows") is None else len(_res["rows"])
     _n_price = _res.get("n_price", 0)
     _n_scanned = _res.get("n_scanned", 0)
-    st.caption(
+    _notes.append(
         f"**{_n_hits}** hits"
         + (f" (showing {_n_shown} — raise *Rows*)" if _n_shown < _n_hits else "")
         + f" · {_n_price} names cleared the ±{_res.get('move_pct', 5)}% price gate "
@@ -4572,8 +4631,17 @@ def _darvas_window(key_prefix: str, *, compact: bool = False):
         # This is the one gap Chartink does not have: it holds its own volume
         # history, we fetch ours. A name too new (or unmatched on yfinance) is
         # NOT reported as "no spike" — it is reported as untested.
-        st.caption(f"⚠ {_n_price - _n_scanned} name(s) could not be tested — no "
-                   f"10-session volume history from the feed. Untested, not rejected.")
+        _notes.append(f"⚠ {_n_price - _n_scanned} name(s) could not be tested — no "
+                      f"10-session volume history from the feed. Untested, not rejected.")
+    if compact:
+        _darvas_rows_table(_res.get("rows"), key_prefix)
+        with st.expander(f"Session {_res.get('trade_date') or '—'} · {_n_hits} hits · "
+                         "how this scan works"):
+            for _note in _notes:
+                st.caption(_note)
+        return
+    for _note in _notes:
+        st.caption(_note)
     _darvas_rows_table(_res.get("rows"), key_prefix)
 
 
@@ -4974,16 +5042,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
         _t_vol = _tabs[1] if include_volume else None
         _t_52, _t_ath = _tabs[-2], _tabs[-1]
 
-        def _tr_table(df):
-            """Render one lens as a table with the chart-icon link family."""
+        def _tr_table(df, key, pct_col="chg_pct", pct_label="Last · Day", pct_plain=False):
+            """One lens as B-180 hover rows; the chart-icon table if unavailable."""
             if df is None or df.empty:
                 st.info("Nothing qualifies in this session.")
                 return
             import sector_column as _sc
             out = _sc.attach(df.copy(), "symbol")
-            out = _with_chart_family(out, "symbol")
-            import columns as _cols
-            colcfg = dict(_chart_family_colcfg())
             # Raw-rupee turnover is RENAMED on conversion rather than aliased:
             # `turnover` and `turnover_cr` differ by 1e7, and columns.py refuses
             # to treat them as one id for exactly that reason.
@@ -4997,6 +5062,15 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
             # see which number is a day old.
             if "turnover_prev" in out.columns:
                 out["turnover_prev"] = out["turnover_prev"] / 1e7
+            import watch_rail as _wr
+            if dpages.home_scan_table(out, _wr.trend_columns(out, pct_col),
+                                      key=f"{key_prefix}_{key}", close_col="close",
+                                      pct_col=pct_col, pct_label=pct_label,
+                                      no_check=True, pct_plain=pct_plain) is not None:
+                return
+            out = _with_chart_family(out, "symbol")
+            import columns as _cols
+            colcfg = dict(_chart_family_colcfg())
             colcfg.update(_cols.configure_df(out))
             # Bespoke to this lens and used nowhere else, so left inline rather
             # than promoted to a shared id no other table would ask for.
@@ -5010,6 +5084,11 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                                 "n_deals", "churn_share", "pct_mcap", "bars") if c in out.columns]
             out = out.drop(columns=drop)
             st.dataframe(out, width="stretch", hide_index=True, column_config=colcfg)
+
+        # The range lenses have no day move: the % slot is the distance to the
+        # extreme the list is ranked on.
+        _TO_HIGH = dict(pct_col="from_high_pct", pct_label="Close · From high", pct_plain=True)
+        _TO_LOW = dict(pct_col="from_low_pct", pct_label="Close · From low", pct_plain=True)
 
         with _t_mv:
             _mv = _lens_movers()
@@ -5032,9 +5111,9 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                 st.caption("**EOD bhavcopy** — the live intraday feed was "
                            "unreachable, so these are last session's closes.")
             st.markdown("**Top gainers**")
-            _tr_table(_mv["gainers"])
+            _tr_table(_mv["gainers"], "tr_gain")
             st.markdown("**Top losers**")
-            _tr_table(_mv["losers"])
+            _tr_table(_mv["losers"], "tr_lose")
             # The caveat belongs ON the page, not in a wiki drawer. B-67,
             # tools/movers_edge.py, 1,215 sessions of NIFTY-500 (2021-2026).
             st.caption(
@@ -5059,7 +5138,8 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                                  for k, n in _tal.items() if n)
                     + ".  Each spike is attributed to a filing, prop churn, deal activity, "
                       "or nothing — the list answers *why*, not only *what*.")
-                _tr_table(_vol["rows"])
+                _tr_table(_vol["rows"], "tr_spike", pct_col="day_pct",
+                          pct_label="Close · Day")
 
                 # B-37: volume share-card export
                 _vol_rows = _vol.get("raw", {}).get("rows") or _vol.get("rows")
@@ -5145,9 +5225,9 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                        + (f" · {_w.get('n_cash_equivalents', 0)} cash-equivalent ETFs excluded"
                           if _w.get("n_cash_equivalents") else "") + ".")
             st.markdown("**At / near 52-week highs**")
-            _tr_table(_w["highs"])
+            _tr_table(_w["highs"], "tr_52h", **_TO_HIGH)
             st.markdown("**At / near 52-week lows**")
-            _tr_table(_w["lows"])
+            _tr_table(_w["lows"], "tr_52l", **_TO_LOW)
 
         with _t_ath:
             with st.spinner(f"Computing all-time extremes over the top {_tr_uni} names…"):
@@ -5160,9 +5240,9 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
                        + ". History is bounded by what yfinance serves, so \"all-time\" "
                          "means \"as far back as the feed goes\".")
             st.markdown("**At / near all-time highs**")
-            _tr_table(_a["highs"])
+            _tr_table(_a["highs"], "tr_ath", **_TO_HIGH)
             st.markdown("**At / near all-time lows**")
-            _tr_table(_a["lows"])
+            _tr_table(_a["lows"], "tr_atl", **_TO_LOW)
 
         st.divider()
         st.caption(
@@ -5240,9 +5320,10 @@ def _action_card(col, title: str, blurb: str, rows: list, target_page,
                 for a, b in rows[:3]:
                     _sub = str(b).replace("&middot;", "·")
                     if st.button(f"**{a}** :gray[{_sub}]", key=f"am_{key}_{a}",
-                                 type="tertiary", help=f"Open {a} in Predictive Analysis"):
-                        st.session_state["pa_symbol"] = a
-                        st.session_state["current_page"] = "Predictive Analysis"
+                                 type="tertiary", help=f"Open {a} in Stock Analyzer"):
+                        st.session_state["selected_symbol"] = a
+                        st.session_state["last_analyzed"] = a
+                        st.session_state["current_page"] = "Stock Analyzer"
                         st.rerun()
                 return
             cells = "".join(
@@ -5258,12 +5339,7 @@ def _action_card(col, title: str, blurb: str, rows: list, target_page,
 def _render_institutional_volume(key_prefix: str) -> None:
     """PPV bars with RVOL >= 5x in the last 5 trading sessions."""
     t = rs.TOKENS
-    st.markdown(
-        f'<div style="font-size:11px;font-weight:700;letter-spacing:.08em;'
-        f'text-transform:uppercase;color:{t["text_muted"]};padding-top:6px;">'
-        f'Institutional volume (last 5 sessions &middot; PPV &ge; 5x RVOL)'
-        f'</div>',
-        unsafe_allow_html=True)
+    dpages.band_title("Institutional volume (last 5 sessions &middot; PPV &ge; 5x RVOL)")
     st.caption("Pocket pivot bars where volume exceeded 5x the 50-day average. "
                "Context, not a signal — measured edge is zero (ppv_edge_study).")
 
@@ -5286,6 +5362,31 @@ def _render_institutional_volume(key_prefix: str) -> None:
     out = df.copy()
     out = out.rename(columns={"change_pct": "chg_pct"})
     out = _sc.attach(out, "symbol")
+
+    _iv_cols = [{"key": "date", "label": "PPV date", "fmt": "date", "width": 84},
+                {"key": "rvol", "label": "RVOL ×", "fmt": "x", "width": 60},
+                {"key": "sector", "label": "Sector", "fmt": "text", "width": 150}]
+    _hv = out.sort_values(["date", "rvol"], ascending=[False, False])
+    _picked = dpages.home_scan_table(_hv, _iv_cols, key=f"{key_prefix}_hv",
+                                     close_col="close", pct_col="chg_pct",
+                                     pct_label="Close · PPV day")
+    if _picked is not None:
+        # The % is the move on the PPV bar, not today's — the header says so.
+        _c1, _c2 = st.columns([1, 2])
+        with _c1:
+            if st.button(f"♥ Add {len(_picked) or ''} to watchlist".replace("  ", " "),
+                         key=f"{key_prefix}_addwl", disabled=not _picked,
+                         width="stretch", type="primary" if _picked else "secondary"):
+                for _s in _picked:
+                    db.add_watchlist_symbol(_s, "Institutional volume · PPV ≥ 5x RVOL")
+                st.toast(f"♥ {len(_picked)} → Watchlist")
+                st.rerun()
+        with _c2:
+            _pa_send_button(key_prefix, "Institutional volume · PPV ≥ 5x RVOL", out, "symbol",
+                            note_fn=lambda r: f"{r.get('rvol', '')}x rvol · "
+                                              f"{float(r.get('chg_pct') or 0):+.1f}% · {r.get('date', '')}")
+        return
+
     out = _with_chart_family(out, "symbol")
 
     display_cols = ["symbol", "date", "close", "chg_pct", "rvol",
@@ -5341,6 +5442,10 @@ def _render_cpr_vp(key_prefix: str) -> None:
     import sector_column as _sc
     out = pd.DataFrame(rows)
     out = _sc.attach(out, "Symbol")
+    import watch_rail as _wrl
+    _hover = dpages.home_scan_table(out.rename(columns={"Symbol": "symbol"}), _wrl.CPR_COLUMNS,
+                                    key=f"{key_prefix}_hv", close_col="Close", pct_col="Chg %",
+                                    no_check=True)
     out = _with_chart_family(out, "Symbol")
     show_cols = ["Symbol", "Close", "Chg %", "RVOL", "CPR", "Band", "Confluence",
                  "Setups", "Bias", "sector"] + _CHART_FAMILY_COLS
@@ -5359,9 +5464,10 @@ def _render_cpr_vp(key_prefix: str) -> None:
         return (f"color:{t['good']};font-weight:600" if v > 0
                 else f"color:{t['risk']};font-weight:600" if v < 0 else "")
 
-    styled = _cols.formatted(out.style.map(_chg_color, subset=["Chg %"]).map(_bias_color, subset=["Bias"]))  # B-164
-    st.dataframe(styled, width="stretch", hide_index=True, column_config=cfg,
-                 key=f"{key_prefix}_tbl")
+    if _hover is None:   # component missing: the plain table, as before
+        styled = _cols.formatted(out.style.map(_chg_color, subset=["Chg %"]).map(_bias_color, subset=["Bias"]))  # B-164
+        st.dataframe(styled, width="stretch", hide_index=True, column_config=cfg,
+                     key=f"{key_prefix}_tbl")
     st.caption(f"{len(rows)} of {_snap.get('scanned_n', '?')} names scanned · "
                f"setups: {', '.join(_cv.SETUP_LABELS.values())}.")
     _pa_send_button(key_prefix, "CPR × Volume Profile", out, "Symbol",
@@ -5476,7 +5582,7 @@ def render_action_map() -> None:
                      if pd.notna(r.get("overall_rating"))]
     _action_card(c4, "Highest rated",
                  "The M1 technical Overall Rating - a different lens from the "
-                 "shortlist score.", _rat_rows, "Predictive Analysis", "rat", tickers=True)
+                 "shortlist score.", _rat_rows, "Stock Analyzer", "rat", tickers=True)
 
     _conf_rows = []
     if "confluence" in _df.columns:
@@ -5521,38 +5627,47 @@ if current_page == "Home":
             st.session_state["home_trending_open"] = True
             st.session_state["home_trending_scroll"] = True
             st.rerun()
-        if st.button("Scanner Hub", key="home_cta_hub", width="stretch"):
-            st.session_state["current_page"] = "Scanner Hub"
-            st.rerun()
         st.markdown(
-            f'<div style="font-size:11px;color:{_t["text_muted"]};margin:8px 0 18px;">'
+            f'<div style="font-size:11px;color:{_t["text_muted"]};margin:8px 0 10px;">'
             f'No sign-in required to browse. '
             f'<b>For research and educational purposes only — not investment advice.</b>'
             f'</div>', unsafe_allow_html=True)
+        # Thumbnail cards: last scanner run + OI momentum breadth.
+        # Read-only: both pull already-cached data, no fetch on load.
+        _hub_hits = st.session_state.get("hub_results") or []
+        _hub_name = st.session_state.get("hub_scanner_ran", "")
+        dpages.home_scanner_thumb(_hub_hits, _hub_name)
+        _oi_recs, _oi_date = cached_oi_momentum_scan()
+        dpages.home_oi_thumb(_oi_recs, _oi_date)
+        _mf_meta, _mf_grid = snapshot_panel("sector_money_flow", key="home_mf_thumb",
+                                             compact=True)
+        dpages.home_mf_thumb(_mf_grid)
+        # Sector Map thumbnails: heatmap from stored snapshot; the other three
+        # only show data if the user has built them this session (expensive fetches).
+        _si_meta, _si_payload = snapshot_panel("sector_index_data", key="home_si_thumb",
+                                               compact=True)
+        _si_data = (_si_payload or {}).get("sector_data") or {}
+        dpages.home_sector_map_group_thumb(_si_data)
 
     # B-179: the watchlist roster that closed Home became the left rail.
     with _slots.left:
-        dpages.home_rail(db)
+        dpages.home_rail(db, _symbol_payload())
 
     # Centre pane, below the verdict card and market bar the header put there.
     with _slots.centre:
         # ── The action map — stored state only, so it costs nothing on load ──────
         render_action_map()
-        st.write("")
 
+    # Full width under the panes: the tables below need more than the centre
+    # pane's width (Volume Shockers is 10+ columns).
+    with _slots.band:
         # Home used to be a card grid of every page. It is now a working surface: the
         # scan that was buried three clicks deep, then the roster it feeds. Navigation
         # lives in the top ribbon, where it was already complete.
-        _darvas_window("home_vs", compact=True)
-        st.write("")
-
-        _mf_col, _iv_col = st.columns(2)
-        with _mf_col:
-            # Sector money flow, positive side only (B-60). Where the day's names sit in
-            # the bigger flow picture -- deliberately AFTER the shockers, because it is
-            # context for that list rather than a list of its own. Scan-on-click, same as
-            # above: Home never fetches on load.
-            _money_flow_window("home_smf", compact=True)
+        # Side by side: at full width these rows spent most of it on blank columns.
+        _vs_col, _iv_col = st.columns(2)
+        with _vs_col:
+            _darvas_window("home_vs", compact=True)
             st.write("")
         with _iv_col:
             # ── Institutional volume (PPV >= 5x RVOL, last 5 sessions) ───────────────
@@ -5576,6 +5691,7 @@ if current_page == "Home":
         # minutes-long wait on the landing page.
         st.markdown('<div id="tb-home-movers"></div>', unsafe_allow_html=True)
         st.markdown("#### 📈 What moved today")
+        dpages.home_preopen_gaps()
         if st.session_state.pop("home_trending_scroll", False):
             # st.markdown strips <script>, so — as with the ⌘K binding — a 1px
             # same-origin iframe reaches into the parent. Retries because the
@@ -5683,630 +5799,6 @@ if current_page == "Home":
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Tab 1 — Screener
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Screener":
-    st.subheader("Daily Screener Pipeline")
-    st.caption(
-        "Normally runs automatically at 4:05 PM via Task Scheduler. "
-        "Use this to trigger it manually (~3-4 min for ~200-250 stocks)."
-    )
-
-    today_path = (_out.resolve(f"screener_{date.today():%Y%m%d}.xlsx")
-                  or _out.out_path(f"screener_{date.today():%Y%m%d}.xlsx"))
-
-    col_a, col_b = st.columns(2)
-    with col_a:
-        if st.button("Run Screener Pipeline Now", type="primary"):
-            with st.spinner("Fetching Bhavcopy + Chartink, scoring stocks..."):
-                results = sp.run_pipeline()
-            if results is None or results.empty:
-                st.error("Pipeline produced no results — check Pipeline Log tab.")
-            else:
-                st.session_state["screener_results"] = results
-                st.success(f"Scored {len(results)} stocks.")
-
-    with col_b:
-        if today_path.exists():
-            if st.button("Load Today's Saved Results"):
-                st.session_state["screener_results"] = pd.read_excel(
-                    today_path, sheet_name="Shortlist"
-                )
-        else:
-            st.caption("No saved results for today yet.")
-
-    results = st.session_state.get("screener_results")
-    if results is not None and not results.empty:
-        filt = st.text_input("Filter by symbol contains")
-        view = results
-        if filt:
-            view = view[view["Symbol"].str.contains(filt.upper(), na=False)]
-
-        # Prepend a click-through "Chart" column that opens the multi-chart
-        # tool at localhost:5001 for each row. Bare NSE symbols get .NS so
-        # yfinance resolves (indices with a leading ^ pass through).
-        view = view.copy()
-        def _chart_url(s):
-            s = str(s).strip().upper()
-            if not s: return None
-            return f"http://localhost:5001/?symbol={s if ('.' in s or s.startswith('^')) else s + '.NS'}&tf=1d"
-        view.insert(1, "Chart", view["Symbol"].map(_chart_url))
-        view = _with_analyze_col(view, "Symbol", after="Chart")
-
-        uit.paginated_df(
-            view, key="screener_main",
-            column_config={
-                "Chart": st.column_config.LinkColumn(
-                    "Chart", help="Open in Chart Tool", display_text="Open ↗", width="small",
-                ),
-                "Analyze": _analyze_colcfg(),
-                "Minervini /8": st.column_config.ProgressColumn(min_value=0, max_value=8),
-                "TechnoFunda /6": st.column_config.ProgressColumn(min_value=0, max_value=6),
-                "Total /14": st.column_config.ProgressColumn(min_value=0, max_value=14),
-            },
-        )
-
-        if today_path.exists():
-            st.download_button(
-                "Download Excel", data=today_path.read_bytes(),
-                file_name=today_path.name,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
-
-        pick = st.selectbox("Send a symbol to Stock Analyzer", sorted(results["Symbol"].unique()))
-        if st.button("Analyze →"):
-            st.session_state["selected_symbol"] = pick
-            st.info("Symbol set — switch to the **Stock Analyzer** tab above.")
-
-        with st.expander("Bulk-add to Watchlist"):
-            bulk_picks = st.multiselect(
-                "Select symbols to add", sorted(results["Symbol"].unique()),
-                key="bulk_wl_picks",
-            )
-            if st.button("Add selected to Watchlist", key="bulk_wl_add"):
-                for sym in bulk_picks:
-                    db.add_watchlist_symbol(sym, "From Screener")
-                st.success(f"Added {len(bulk_picks)} symbol(s) to watchlist.")
-    else:
-        st.info("No results yet — run the pipeline or load today's saved file.")
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Tab 2 — Stock Analyzer
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Stock Analyzer":
-    st.subheader("Individual Stock Analyzer")
-    
-    # Beginner-friendly help
-    help_panels.render("stock_analyzer")
-    # Candidates parked by the ribbon search when what was typed was a prefix
-    # rather than a ticker. This is the chart tool's typeahead dropdown, one
-    # step later: Streamlit cannot filter a list per keystroke (a widget only
-    # reports on Enter or blur), so the choice is offered after submit instead
-    # of during typing. Same directory, same ranking, same NSE/BSE reality.
-    _sa_typed, _sa_matches = st.session_state.get("tb_search_matches", (None, []))
-    if _sa_matches:
-        st.caption(f"No exact NSE ticker for **{_sa_typed}** — {len(_sa_matches)} match"
-                   f"{'es' if len(_sa_matches) != 1 else ''}:")
-        _mc = st.columns(min(len(_sa_matches), 4))
-        for _mi, _m in enumerate(_sa_matches):
-            with _mc[_mi % 4]:
-                if st.button(f"{_m['display']}", key=f"tb_match_{_m['display']}",
-                             width="stretch",
-                             help=_m.get("name") or _m["display"]):
-                    st.session_state["selected_symbol"] = _m["display"]
-                    st.session_state["last_analyzed"] = _m["display"]
-                    st.session_state.pop("tb_search_matches", None)
-                    st.rerun()
-                st.caption(f"<span style='font-size:10.5px;color:{_T['text_muted']}'>"
-                           f"{(_m.get('name') or '')[:34]}</span>",
-                           unsafe_allow_html=True)
-        if st.button("✕ Dismiss", key="tb_match_clear"):
-            st.session_state.pop("tb_search_matches", None)
-            st.rerun()
-
-    # Resolved a prefix/typo to a single ticker. Worth one line: the page is
-    # about to show a company nobody typed the exact name of.
-    _sa_res = st.session_state.pop("tb_search_resolved", None)
-    if _sa_res:
-        _typed, _to, _nm = _sa_res
-        st.caption(f"**{_typed}** → **{_to}**{f' · {_nm}' if _nm else ''} "
-                   f"(only NSE match)")
-
-    # Typed something the directory has never heard of. Say so once — the
-    # analysis below still runs, and its own failure message is the detail.
-    _sa_miss = st.session_state.pop("tb_search_miss", None)
-    if _sa_miss:
-        st.caption(f"**{_sa_miss}** is not in the NSE symbol directory — analysing "
-                   f"it anyway, in case the directory is behind on a new listing.")
-
-    # Consume symbol pushed from Scanner Hub card "↗ Analyze" button
-    _sa_override = st.session_state.pop("sa_symbol_override", None)
-    if _sa_override:
-        st.session_state["selected_symbol"] = _sa_override
-        st.session_state["last_analyzed"] = _sa_override
-
-    # Show Analyzer Roster if any symbols queued from Scanner Hub cards
-    _sa_roster = st.session_state.get("sa_roster", [])
-    if _sa_roster:
-        with st.expander(f"Analyzer Roster — {len(_sa_roster)} symbol(s)", expanded=True):
-            _rc = st.columns(min(len(_sa_roster), 6))
-            for _ri, _rsym in enumerate(_sa_roster):
-                with _rc[_ri % 6]:
-                    if st.button(_rsym, key=f"roster_pick_{_rsym}",
-                                 width="stretch",
-                                 help=f"Analyze {_rsym}"):
-                        st.session_state["selected_symbol"] = _rsym
-                        st.session_state["last_analyzed"] = _rsym
-                        st.rerun()
-            if st.button("✕ Clear roster", key="roster_clear"):
-                st.session_state["sa_roster"] = []
-                st.rerun()
-
-    screener_symbols = sorted(st.session_state["screener_results"]["Symbol"].unique()) \
-        if st.session_state.get("screener_results") is not None else []
-
-    col_a, col_b = st.columns(2)
-    with col_a:
-        default_idx = 0
-        sel_symbol = st.session_state.get("selected_symbol")
-        if screener_symbols:
-            if sel_symbol in screener_symbols:
-                default_idx = screener_symbols.index(sel_symbol)
-            from_screener = st.selectbox(
-                "From screener results", screener_symbols, index=default_idx
-            )
-        else:
-            from_screener = None
-            st.caption("Run the screener in Tab 1 to populate this list.")
-    with col_b:
-        # Same live typeahead as the ribbon search, over the same
-        # symbol_directory index — so "what is a valid symbol" has ONE answer on
-        # this page and in the bar. Typing a company name resolves to its NSE
-        # code, which the plain box could never do: it took a code or nothing.
-        #
-        # It reports a pick rather than firing _symbol_jump: the ribbon's job is
-        # to NAVIGATE to the analyzer, and this box is already on it. Jumping
-        # would rerun the page to where it already is and drop the picked symbol.
-        manual_symbol = st.session_state.get("_sa_manual", "")
-        if _SYMSEARCH is not None:
-            st.caption("Or enter any NSE symbol manually (no .NS suffix)")
-            _picked = _SYMSEARCH(options=_symbol_payload(),
-                                 placeholder="Type a name or NSE code…",
-                                 key="sa_symsearch", default=None)
-            if isinstance(_picked, dict) and _picked.get("symbol"):
-                # Nonce-guarded like the ribbon: `picked` is the component's
-                # current VALUE and persists across reruns, so acting on it
-                # directly would re-select on every rerun and pin the page to
-                # one symbol.
-                if _picked.get("n") != st.session_state.get("_sa_pick_n"):
-                    st.session_state["_sa_pick_n"] = _picked["n"]
-                    st.session_state["_sa_manual"] = _picked["symbol"]
-                    st.rerun()
-            if manual_symbol:
-                st.caption(f"Selected **{manual_symbol}** — pick another to change it.")
-        else:
-            # Component missing is a packaging accident, not a reason to lose the
-            # ability to analyse an arbitrary symbol.
-            manual_symbol = st.text_input(
-                "Or enter any NSE symbol manually (no .NS suffix)",
-                value="" if from_screener else (sel_symbol or ""),
-            )
-
-    symbol = (manual_symbol or from_screener or "").strip().upper()
-
-    # ── Prev / Next navigation ────────────────────────────────────────────────
-    if screener_symbols:
-        _cur_idx = screener_symbols.index(symbol) if symbol in screener_symbols else -1
-        _nav_c1, _nav_c2, _nav_c3 = st.columns([1, 6, 1])
-        with _nav_c1:
-            _at_start = _cur_idx <= 0
-            if st.button(
-                "◀ Prev",
-                key="sa_prev",
-                disabled=_at_start,
-                width="stretch",
-                help=(screener_symbols[_cur_idx - 1] if _cur_idx > 0 else ""),
-            ):
-                _prev = screener_symbols[_cur_idx - 1]
-                st.session_state["selected_symbol"] = _prev
-                st.session_state["last_analyzed"] = _prev
-                st.rerun()
-        with _nav_c2:
-            if _cur_idx >= 0:
-                st.caption(
-                    f"{_cur_idx + 1} / {len(screener_symbols)} — **{symbol}**",
-                )
-        with _nav_c3:
-            _at_end = _cur_idx >= len(screener_symbols) - 1 or _cur_idx < 0
-            if st.button(
-                "Next ▶",
-                key="sa_next",
-                disabled=_at_end,
-                width="stretch",
-                help=(screener_symbols[_cur_idx + 1] if not _at_end else ""),
-            ):
-                _next = screener_symbols[_cur_idx + 1]
-                st.session_state["selected_symbol"] = _next
-                st.session_state["last_analyzed"] = _next
-                st.rerun()
-
-    tf_choice = st.select_slider(
-        "Chart lookback",
-        options=["3M", "6M", "1Y", "2Y", "5Y", "10Y", "Max"],
-        value="Max",
-    )
-    _tf_map = {"3M": 90, "6M": 180, "1Y": 365, "2Y": 730, "5Y": 1825, "10Y": 3650, "Max": 0}
-    tf_days = _tf_map[tf_choice]
-
-    if st.button("Analyze", type="primary") or st.session_state.get("last_analyzed") == symbol:
-        if not symbol:
-            st.warning("Enter or pick a symbol first.")
-        else:
-            st.session_state["last_analyzed"] = symbol
-            with st.spinner(f"Fetching {symbol}..."):
-                # enforce_liquidity=False: the user asked for THIS symbol.
-                df = cached_fetch_ohlcv(symbol, days=tf_days, enforce_liquidity=False)
-            if df is None:
-                st.error(f"No usable data for {symbol} — fewer than {sp.MIN_BARS} "
-                         f"daily bars, or not on yfinance under that NSE code.")
-            else:
-                _thin_volume_note(df, symbol)
-                # FR-1 — identity header + valuation/quality strip lead the page:
-                # who is this company and what does it cost, before any signal.
-                with st.spinner("Fetching fundamentals & statements..."):
-                    _fund = cached_fetch_fundamentals(symbol)
-                    _deep = cached_fundamentals_deep(symbol)
-                render_fundamental_header(symbol, df, _fund, _deep)
-                render_fundamental_signals(fscore.score_all(_fund, _deep))
-                render_momentum_meter(df)
-                render_timeframe_board(symbol, df)
-                render_fundamental_history(_deep)
-                render_peer_comparison(symbol)
-                _rf_res = cached_red_flags(symbol)
-                render_red_flags(_rf_res)
-                _render_screener_unlock(_rf_res)
-                render_scenarios(scen.build(_deep), _deep)
-                render_concalls(cached_concalls(symbol))
-
-                nifty_df = cached_fetch_nifty50(days=tf_days)
-                mv_score, mv_conds = sp.score_minervini(df, nifty_df=nifty_df)
-                tf_score, tf_conds = sp.score_technofunda(df)
-                ew = ew_module.analyze_ew(df)
-                cs_score, cs_conds, rs_pct, _ = _compute_canslim(df, nifty_df)
-
-                c1, c2, c3, c4, c5 = st.columns(5)
-                c1.metric("Minervini", f"{mv_score}/8")
-                c2.metric("TechnoFunda", f"{tf_score}/6")
-                c3.metric("Total", f"{mv_score + tf_score}/14")
-                c4.metric("EW Confidence", f"{ew['confidence']}%")
-                c5.metric("CANSLIM (RS)", f"{cs_score}/4",
-                           delta=f"{rs_pct:+.1f}% vs Nifty",
-                           delta_color="normal")
-
-                st.info(
-                    f"**Wave Position:** {ew['wave_pos']}  |  "
-                    f"**Extension Risk:** {ew['ext_risk']}  |  "
-                    f"**OWL:** {ew['owl_signal']}  |  **PTF:** {ew['ptf_signal']}  \n"
-                    f"{ew['note']}"
-                )
-
-                # UI-2 — the Chart Tool is the default chart here, as it already
-                # is on Predictive Analysis. The classic Plotly chart stays one
-                # click away because it is not strictly a subset: RS Line, TSI
-                # and CPR exist only there. Until those are ported, dropping it
-                # outright would lose three indicators to gain a nicer canvas.
-                classic_chart = st.toggle(
-                    "Classic chart (RS Line · TSI · CPR)",
-                    key="sa_classic_chart",
-                    help="The Chart Tool is richer — live crosshair, volume "
-                         "profile, Elliott/VCP/harmonic overlays, price "
-                         "projection — but it does not yet carry the RS Line, "
-                         "TSI or CPR panes. Flip this when you need those.",
-                )
-
-                # ── Chart sizing ──────────────────────────────────────────────
-                # Applies to whichever chart is showing. Both renderers are
-                # fixed-height by construction — the Chart Tool is an iframe and
-                # Plotly figures carry an explicit height — so vertical size is
-                # the one dimension `use_container_width` cannot solve, and the
-                # right value depends on the monitor rather than on the data.
-                # Defaults are exactly what each chart used before this control
-                # existed, so an untouched page renders identically.
-                with st.expander("Chart size"):
-                    _sz1, _sz2 = st.columns(2)
-                    with _sz1:
-                        _h_min, _h_def = ((CHART_H_MIN_CLASSIC, CHART_H_DEFAULT_CLASSIC)
-                                          if classic_chart
-                                          else (CHART_H_MIN_TOOL, CHART_H_DEFAULT_TOOL))
-                        sa_chart_h = st.slider(
-                            "Chart height (px)", _h_min, CHART_H_MAX, _h_def, 50,
-                            key=f"sa_chart_h_{'classic' if classic_chart else 'tool'}",
-                            help="Vertical size of the chart. The two chart modes "
-                                 "keep separate values — the Chart Tool is one "
-                                 "pane and the classic chart stacks six, so they "
-                                 "do not want the same number.")
-                    with _sz2:
-                        if classic_chart:
-                            sa_price_share = st.slider(
-                                "Price pane share (%)", 38, int(PRICE_SHARE_MAX * 100),
-                                38, 1, key="sa_price_share",
-                                help="How much of the figure the candles get. The "
-                                     "default 38% is why raising height alone can "
-                                     "feel like it did not help — everything grows "
-                                     "together. Raising this takes room from the "
-                                     "oscillators instead.")
-                        else:
-                            sa_price_share = None
-                            st.caption("Pane share applies to the classic chart — "
-                                       "the Chart Tool manages its own sub-panes.")
-
-                if classic_chart:
-                    show_harmonic = st.checkbox(
-                        "Show Harmonic Pattern (Gartley/Bat/Butterfly/Crab)",
-                        key="sa_harmonic",
-                        help="Detects the most recent completed XABCD harmonic pattern "
-                             "with a valid PRZ within the last ~10 bars. Plots entry, "
-                             "stop (beyond X), and 0.382 / 0.618 / 1.0-of-AD targets.",
-                    )
-                    harmonic = hp.detect_last_pattern(df) if show_harmonic else None
-                    if show_harmonic:
-                        if harmonic:
-                            t = harmonic["trade"]
-                            st.success(
-                                f"**{harmonic['pattern']} ({harmonic['direction']})** — "
-                                f"Entry {t['entry']} · Stop {t['stop']} · "
-                                f"T1 {t['targets'][0]} / T2 {t['targets'][1]} / T3 {t['targets'][2]} · "
-                                f"R:R to T2 = {t['rr_to_t2']} · D pivot {harmonic['age_bars']} bars ago"
-                            )
-                        else:
-                            st.caption("No active harmonic pattern completing in the last 10 bars.")
-
-                    st.plotly_chart(
-                        build_chart(symbol, df, ew, nifty_df=nifty_df,
-                                    harmonic=harmonic, height=sa_chart_h,
-                                    price_share=(sa_price_share / 100.0
-                                                 if sa_price_share else None)),
-                        width="stretch")
-                # Harmonic lives on the Chart Tool's own indicator menu, so the
-                # checkbox above would be a second switch for the same overlay —
-                # it stays with the chart it drives.
-                elif not render_chart_tool(symbol, height=sa_chart_h):
-                    # Server down. Fall back to the classic chart rather than
-                    # leaving the page chartless behind a warning — this is the
-                    # analysis surface, and every read below assumes you have
-                    # looked at the price.
-                    #
-                    # The height carries over, but NOT the pane share: this path
-                    # is reached with the Chart Tool selected, so `sa_price_share`
-                    # is None and the classic chart keeps its own default.
-                    st.plotly_chart(
-                        build_chart(symbol, df, ew, nifty_df=nifty_df,
-                                    height=sa_chart_h),
-                        width="stretch")
-
-                # ── Side-by-side: condition table (left) + chart preview (right) ──
-                sa_cond_col, sa_chart_col = st.columns([1, 1.4], gap="medium")
-                with sa_cond_col:
-                    render_condition_table(mv_conds, tf_conds, cs_conds)
-                with sa_chart_col:
-                    # Embed the Chart Tool iframe beside the condition table so
-                    # the pattern context is visible while reading the scores.
-                    _chart_inline_url = (
-                        f"http://localhost:{CHART_TOOL_PORT}/?symbol="
-                        f"{symbol if ('.' in symbol or symbol.startswith('^')) else symbol + '.NS'}"
-                        f"&tf=1d"
-                    )
-                    st.markdown("**Chart preview**")
-                    st.iframe(_chart_inline_url, height=460)
-                    st.caption(
-                        f"[Open full chart ↗]({_chart_inline_url}) · "
-                        "Chart Tool must be running on :5001"
-                    )
-
-                # ── 3-POV Council: Bull / Bear / Judge ──
-                st.divider()
-                with st.spinner("Running deterministic council..."):
-                    fundamentals = _fund          # already fetched for the header
-                    bundle, bull, bear, card = council.run_council(
-                        symbol, df, nifty_df, fundamentals, regime=nifty_regime
-                    )
-
-                # Plain-language summary first, then the Bull/Bear/Judge drill-down.
-                render_setup_intelligence(
-                    council.setup_intelligence(bundle, bull, bear, card)
-                )
-
-                # Ownership sits directly under the setup read: the structural
-                # leg that says who has been buying the thing the setup likes.
-                render_ownership_flow(symbol)
-
-                st.markdown("### 🧭 Council Verdict — Bull vs Bear vs Judge")
-                render_council(bundle, bull, bear, card)
-
-                if st.button("Add to Watchlist", key="sa_wl"):
-                    db.add_watchlist_symbol(symbol, "From Stock Analyzer")
-                    st.success(f"{symbol} added to watchlist.")
-
-                # ── PDF of this analysis (same report as Predictive Analysis) ──
-                st.divider()
-                _sa_c1, _sa_c2 = st.columns([1, 3], vertical_alignment="center")
-                _sa_c2.caption("One PDF of this analysis — scores, council, six "
-                               "horizons, horizon geometry and every fundamental "
-                               "section, with a static price chart.")
-                if _sa_c1.button(f"📄 Build PDF — {symbol}", key="sa_pdf_go",
-                                 width="stretch"):
-                    with st.spinner("Rendering the report…"):
-                        try:
-                            _sa_pdf = pa_report.render_pdf(_pa_pdf_model(
-                                symbol, df, nifty_df, None, None, _fund, _deep,
-                                bull, bear, card,
-                                council.setup_intelligence(bundle, bull, bear, card),
-                                df, page_title="Stock Analyzer",
-                                analyzer_scores={
-                                    "pairs": [("Minervini", f"{mv_score}/8"),
-                                              ("TechnoFunda", f"{tf_score}/6"),
-                                              ("Total", f"{mv_score + tf_score}/14"),
-                                              ("EW confidence", f"{ew['confidence']}%"),
-                                              ("CANSLIM (RS)", f"{cs_score}/4 "
-                                               f"({rs_pct:+.1f}% vs Nifty)")],
-                                    "ew": (f"Wave position: {ew['wave_pos']} | "
-                                           f"Extension risk: {ew['ext_risk']} | "
-                                           f"OWL: {ew['owl_signal']} | PTF: "
-                                           f"{ew['ptf_signal']}. {ew['note']}")}))
-                        except Exception as exc:
-                            st.error(f"PDF render failed: {exc}")
-                            _sa_pdf = None
-                    if _sa_pdf:
-                        _sa_fn = pa_report.file_name(symbol, page="stock-analyzer")
-                        st.download_button(f"⬇ {_sa_fn}", _sa_pdf, file_name=_sa_fn,
-                                           mime="application/pdf", type="primary",
-                                           key="sa_pdf_dl")
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Tab 3 — Portfolio
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Portfolio":
-    st.subheader("Portfolio / Position Tracker")
-    
-    # Beginner-friendly help
-    help_panels.render("portfolio")
-    with st.form("add_position_form", clear_on_submit=True):
-        st.caption("Add a position")
-        c1, c2, c3 = st.columns(3)
-        p_symbol = c1.text_input("Symbol").strip().upper()
-        p_entry = c2.number_input("Entry price", min_value=0.0, step=0.5)
-        p_qty = c3.number_input("Quantity", min_value=0.0, step=1.0)
-        c4, c5, c6 = st.columns(3)
-        p_date = c4.date_input("Entry date", value=date.today())
-        p_stop = c5.number_input("Stop loss", min_value=0.0, step=0.5)
-        p_target = c6.number_input("Target", min_value=0.0, step=0.5)
-        p_notes = st.text_input("Notes (setup, thesis, etc.)")
-        if st.form_submit_button("Add Position", type="primary"):
-            if not p_symbol or p_entry <= 0 or p_qty <= 0:
-                st.warning("Symbol, entry price, and quantity are required.")
-            else:
-                db.add_position(p_symbol, p_entry, p_qty, p_date.isoformat(),
-                                 stop_loss=p_stop or None, target=p_target or None,
-                                 notes=p_notes)
-                st.success(f"Added {p_symbol}.")
-
-    import equity_curve as _ec      # B-110: drawdown, recorded or reconstructed
-    try:
-        _dd_html, _dd_caps = _ec.portfolio_strip(
-            db, lambda s: cached_fetch_ohlcv(s, days=1500, enforce_liquidity=False))
-    except Exception as _e:         # a card must not take the tracker down with it
-        _dd_html, _dd_caps = "", [f"Drawdown unavailable — {type(_e).__name__}: {_e}"]
-    st.markdown(_dd_html, unsafe_allow_html=True)
-    for _c in _dd_caps:
-        st.caption(_c)
-
-    open_pos = db.get_open_positions()
-    if open_pos.empty:
-        st.info("No open positions.")
-    else:
-        # ── Exposure (B-107) — the component the reference pipeline names and
-        # the desk did not have. It REPORTS and does not judge: every threshold
-        # here would be a statement about risk appetite, which is the owner's to
-        # make once and deliberately, not a default smuggled in by a card.
-        import sector_column as _sc
-
-        def _last_px(sym: str):
-            _d = cached_fetch_ohlcv(sym, enforce_liquidity=False)
-            if _d is None or _d.empty:
-                return None
-            return float(_d["close"].iloc[-1]), 0.0     # prev close unused here
-
-        _exp = prisk.exposure(open_pos, _last_px,
-                              portfolio_summary["total_capital"],
-                              sectors=_sc.symbol_sectors(
-                                  open_pos["symbol"].tolist()))
-        _cards, _caps = prisk.exposure_strip(_exp)
-        st.markdown(_cards, unsafe_allow_html=True)
-        for _c in _caps:
-            st.caption(_c)
-        # B-173: what sector labels miss — which holdings move as one.
-        import book_correlation as _bc
-        _bc.render(st, open_pos["symbol"].tolist(),
-                   lambda s_: cached_fetch_ohlcv(s_, enforce_liquidity=False),
-                   weights={r["symbol"]: float(r["entry_price"]) * float(r["quantity"])
-                            for _, r in open_pos.iterrows()}, key="pf_corr")
-
-        rows = []
-        for _, pos in open_pos.iterrows():
-            df = cached_fetch_ohlcv(pos["symbol"], enforce_liquidity=False)
-            current = float(df["close"].iloc[-1]) if df is not None and not df.empty else None
-            pl_pct = ((current - pos["entry_price"]) / pos["entry_price"] * 100
-                      ) if current else None
-            # R against the stop the trade was OPENED with (positions.initial_stop),
-            # not today's stop: a raised stop shrinks entry - stop, and R measured
-            # against it inflates every winner. Falls back to stop_loss for a row
-            # whose initial stop is unknown.
-            _r_stop = pos.get("initial_stop")
-            if _r_stop is None or pd.isna(_r_stop):
-                _r_stop = pos["stop_loss"]
-            r_mult = psz.r_multiple(pos["entry_price"], _r_stop, current)
-            rows.append({
-                "id": pos["id"], "Symbol": pos["symbol"], "Entry": pos["entry_price"],
-                "Qty": pos["quantity"], "Current": current,
-                "P&L %": gain_loss_badge(pl_pct) if pl_pct is not None else "—",
-                "R-Multiple": f"{r_mult:.2f}R" if r_mult is not None else "—",
-                "Stop": pos["stop_loss"], "Initial stop": pos.get("initial_stop"),
-                "Target": pos["target"],
-                "Entry Date": pos["entry_date"], "Notes": pos["notes"],
-            })
-        uit.paginated_df(pd.DataFrame(rows).drop(columns=["id"]), key="portfolio_open")
-
-        st.caption("Close a position")
-        close_id = st.selectbox(
-            "Position", open_pos["id"],
-            format_func=lambda i: f"#{i} — {open_pos.loc[open_pos['id'] == i, 'symbol'].iloc[0]}",
-        )
-        cc1, cc2, cc3 = st.columns(3)
-        close_price = cc1.number_input("Closed price", min_value=0.0, step=0.5)
-        close_date_in = cc2.date_input("Closed date", value=date.today())
-        if cc3.button("Close Position"):
-            if close_price <= 0:
-                st.warning("Enter the closed price.")
-            else:
-                db.close_position(close_id, close_price, close_date_in.isoformat())
-                st.success(f"Closed position #{close_id}.")
-
-    with st.expander("Trade journal (closed positions)"):
-        closed_pos = db.get_closed_positions()
-        if closed_pos.empty:
-            st.caption("No closed positions yet.")
-        else:
-            closed_pos = closed_pos.copy()
-            closed_pos["P&L %"] = (
-                (closed_pos["closed_price"] - closed_pos["entry_price"])
-                / closed_pos["entry_price"] * 100
-            ).apply(gain_loss_badge)
-            closed_pos["Result"] = closed_pos["closed_price"].ge(closed_pos["entry_price"]).map(
-                {True: "Win", False: "Loss"}
-            )
-            # Realised R against the opening stop. Blank, not 0, when the trade had
-            # no stop: an unbounded risk has no R, and 0R would read as a scratch.
-            _r = [psz.r_multiple(e, s0, x) for e, s0, x in zip(
-                closed_pos["entry_price"],
-                closed_pos.get("initial_stop", closed_pos["stop_loss"]),
-                closed_pos["closed_price"])]
-            closed_pos["R"] = [f"{v:+.2f}R" if v is not None else "—" for v in _r]
-            _rs = [v for v in _r if v is not None]
-            if _rs:
-                st.caption(f"Realised R over {len(_rs)} closed trade(s) with a stop: "
-                           f"mean **{sum(_rs) / len(_rs):+.2f}R**, "
-                           f"total **{sum(_rs):+.2f}R**. 1R = entry − the stop the "
-                           f"trade was opened with.")
-            uit.paginated_df(
-                closed_pos[["symbol", "entry_price", "closed_price", "quantity",
-                            "P&L %", "R", "Result", "entry_date", "closed_date", "notes"]],
-                key="portfolio_closed",
-            )
-
-
-# ──────────────────────────────────────────────────────────────────────────────
 # Tab 4 — Watchlist
 # ──────────────────────────────────────────────────────────────────────────────
 if current_page == "Watchlist":
@@ -6398,6 +5890,7 @@ if current_page == "Watchlist":
             m = _rmx.row(df, ref_date=_wl_ref)
             _age = m["ema_cross_age"]
             _to_cr = float((df["close"] * df["volume"]).tail(10).mean()) / 1e7
+            _earn = _earn_cols(w["symbol"], df)
             rows.append({
                 "Symbol": w["symbol"],
                 "close": last,
@@ -6412,7 +5905,12 @@ if current_page == "Watchlist":
                 # returned, and a rank of 90 in a flat market is a different fact
                 # from a rank of 90 in a strong one.
                 "rs_momentum": _wl_rs_mom(df),
-                **_earn_cols(w["symbol"], df),
+                **_earn,
+                # B-195 — results-season cell: last results date, ✓ this quarter,
+                # and the d0..d+5 abnormal return vs NIFTY 50. Computed from bars
+                # this page already fetched (df) plus NIFTY 50 (nifty_wl, fetched
+                # once at line 6087). No new network call per row.
+                "earn_season": _earn_season_cell(_earn.get("past_earn"), df, nifty_wl),
                 # Direction travels WITH the age: "12" alone does not say
                 # whether the cross was up or down, and the sign of that is the
                 # whole reading.
@@ -6667,79 +6165,6 @@ if current_page == "Watchlist":
                     st.success(f"Added {qa_sym} @ ₹{qa_price:,.2f} × {qa_qty:.0f}.")
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Tab 5 — Alerts
-# ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Alerts":
-    st.subheader("Alerts")
-    st.caption(
-        "Checked on-demand each time this dashboard loads/refreshes — no background "
-        "process or push notifications, consistent with the manual-trigger model."
-    )
-
-    with st.form("add_alert_form", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        a_symbol = c1.text_input("Symbol (ignored for Performance)").strip().upper()
-        a_category = c2.selectbox("Category", db.ALERT_CATEGORIES)
-
-        if a_category == "Earnings":
-            a_target_date = st.date_input("Target date (earnings/event)",
-                                            value=date.today() + timedelta(days=7))
-            a_metric = a_operator = None
-            a_threshold = None
-        else:
-            metrics = db.ALERT_METRICS[a_category]
-            c3, c4, c5 = st.columns(3)
-            a_metric = c3.selectbox("Metric", metrics) if metrics else None
-            a_operator = c4.selectbox("Operator", db.ALERT_OPERATORS)
-            if a_metric == "wave_pos":
-                a_threshold = c5.selectbox("Wave", ["W1", "W2", "W3", "W4", "W5", "ABC", "unclear"])
-            else:
-                a_threshold = c5.number_input("Threshold", step=0.5)
-            a_target_date = None
-
-        a_note = st.text_input("Note")
-        if st.form_submit_button("Create Alert", type="primary"):
-            if a_category != "Performance" and not a_symbol:
-                st.warning("Symbol is required for this category.")
-            else:
-                db.add_alert(
-                    a_symbol or "PORTFOLIO", a_category, metric=a_metric, operator=a_operator,
-                    threshold=a_threshold,
-                    target_date=a_target_date.isoformat() if a_target_date else None,
-                    note=a_note,
-                )
-                st.success("Alert created.")
-
-    alerts_df = db.get_alerts(active_only=True)
-    if alerts_df.empty:
-        st.info("No active alerts.")
-    else:
-        rows = []
-        for _, a in alerts_df.iterrows():
-            triggered, detail = check_alert(a, portfolio_summary)
-            rows.append({
-                "id": a["id"], "Status": "🔴 TRIGGERED" if triggered else "⚪ Watching",
-                "Symbol": a["symbol"], "Category": a["category"],
-                "Condition": (f"{a['metric']} {a['operator']} {a['threshold']}"
-                              if a["category"] != "Earnings" else f"by {a['target_date']}"),
-                "Current": detail, "Note": a["note"],
-            })
-        alerts_view = pd.DataFrame(rows).sort_values("Status")
-        uit.paginated_df(alerts_view.drop(columns=["id"]), key="alerts_main")
-
-        del_id = st.selectbox(
-            "Deactivate/delete alert", alerts_df["id"],
-            format_func=lambda i: f"#{i} — {alerts_df.loc[alerts_df['id'] == i, 'symbol'].iloc[0]} "
-                                   f"({alerts_df.loc[alerts_df['id'] == i, 'category'].iloc[0]})",
-        )
-        dc1, dc2 = st.columns(2)
-        if dc1.button("Deactivate"):
-            db.deactivate_alert(del_id)
-            st.success(f"Deactivated alert #{del_id}.")
-        if dc2.button("Delete"):
-            db.delete_alert(del_id)
-            st.success(f"Deleted alert #{del_id}.")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -7323,227 +6748,6 @@ if current_page == "Opportunity Hub":
                                             _render_scanner_card(card, _ran)
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Delete Funnel — the technofunda 8-filter subtractive sieve (B-38).
-# Wraps technofunda_funnel: each filter can only DELETE; survivors are a
-# shortlist, not a buy list. The chart legs (F6-F8) are the ones backtested
-# separately (funnel_backtest.py); the fundamental legs are gathered live.
-# ──────────────────────────────────────────────────────────────────────────────
-_FUNNEL_TONE = {tff.PASS: "good", tff.CAVEAT: "warn", tff.DELETE: "risk"}
-
-
-@st.cache_data(ttl=900, show_spinner=False)
-def _funnel_bench_12m() -> float | None:
-    """Nifty trailing ~12-month return (fraction) for the F7 relative-strength
-    leg. Cached so a whole funnel run shares one benchmark read."""
-    try:
-        c = cached_fetch_nifty50(days=520)["close"].dropna()
-        n = tff.Thresholds().rs_lookback
-        if len(c) > n:
-            return float(c.iloc[-1] / c.iloc[-1 - n] - 1.0)
-    except Exception:
-        pass
-    return None
-
-
-def _funnel_context(symbol: str, bench_ret_12m: float | None) -> dict:
-    """Assemble one symbol's funnel context from the existing cached fetchers.
-    Fundamentals + red-flags are the slow legs; both are already st.cache_data."""
-    try:
-        # The DEEP statement payload (CAGRs, ROCE, FCF, D/E, interest coverage) —
-        # NOT cached_fetch_fundamentals, which is the yfinance .info snapshot.
-        deep = cached_fundamentals_deep(symbol)
-    except Exception:
-        deep = None
-    try:
-        flags = cached_red_flags(symbol)
-    except Exception:
-        flags = None
-    try:
-        price = cached_fetch_ohlcv(symbol, days=520)   # ≥252 bars for RS + 200DMA
-    except Exception:
-        price = None
-    return tff.build_context(symbol, deep=deep, flags=flags, price=price,
-                             bench_ret_12m=bench_ret_12m)
-
-
-def _render_funnel_survivor(result) -> None:
-    """One survivor card: the eight filter chips (pass/caveat) + action buttons.
-    Survivors carry no DELETE outcome by definition, so every chip is green or
-    amber; the reason strings (which carry the numbers) sit in a 'why' expander."""
-    sym = result.symbol
-    chips = "".join(
-        rs.chip(o.fid, _FUNNEL_TONE.get(o.verdict, "neutral")) for o in result.outcomes)
-    cav = (f'<div style="margin-top:4px;font-size:11px;color:{rs.TOKENS["accent"]};">'
-           f'⚠ {len(result.caveats)} caveat(s) — unverified, not confirmed clean</div>'
-           if result.caveats else "")
-    st.markdown(
-        rs.card(f'<div style="display:flex;align-items:baseline;gap:8px;">'
-                f'<span style="font-weight:700;font-size:15px;color:{rs.TOKENS["text"]};">'
-                f'{sym}</span>'
-                f'<span style="font-size:11px;color:{rs.TOKENS["good"]};">survives all 8</span>'
-                f'</div><div style="margin-top:6px;">{chips}</div>{cav}',
-                emphasis=False),
-        unsafe_allow_html=True)
-    with st.expander("why it survived"):
-        for o in result.outcomes:
-            st.markdown(f"- **{o.fid} {o.label}** — {o.reason}")
-    b1, b2, b3 = st.columns(3)
-    with b1:
-        if st.button("♥ Watchlist", key=f"df_wl_{sym}", width="stretch"):
-            db.add_watchlist_symbol(sym, "Delete Funnel survivor")
-            st.toast(f"♥ {sym} → Watchlist")
-    with b2:
-        if st.button("↗ Analyze", key=f"df_an_{sym}", width="stretch"):
-            st.session_state["current_page"] = "Stock Analyzer"
-            st.session_state["sa_symbol_override"] = sym
-            st.rerun()
-    with b3:
-        if st.button("⊕ Roster", key=f"df_ro_{sym}", width="stretch"):
-            roster = st.session_state.setdefault("sa_roster", [])
-            if sym not in roster:
-                roster.append(sym)
-            st.toast(f"⊕ {sym} → Roster ({len(roster)})")
-
-
-if current_page == "Delete Funnel":
-    st.subheader("Delete Funnel")
-    st.caption("The technofunda 8-filter **delete** sieve — each filter can only "
-               "*remove* a name; what survives is a shortlist, **not a buy list**. "
-               "Fundamentals first (growth · cash · leverage · returns · governance), "
-               "then price (>200 DMA · relative strength · accumulation). "
-               "Unvalidated as a whole — the chart legs are backtested in "
-               "`funnel_backtest.py`; passing means *investable and confirmed*, not "
-               "*buy today*.")
-
-    _fc1, _fc2 = st.columns([2, 1])
-    with _fc1:
-        _src = st.radio("Universe to sieve", ["Watchlist", "Paste symbols",
-                        "Top-volume universe"], horizontal=True, key="df_src")
-    with _fc2:
-        _strict = st.checkbox("Strict", value=True, key="df_strict",
-                              help="A filter that can't be evaluated DELETES the name "
-                                   "(burden of proof). Off = it passes with a caveat.")
-
-    _syms: list[str] = []
-    if _src == "Watchlist":
-        try:
-            _wl = db.get_watchlist()
-            _syms = [str(s).upper() for s in _wl["symbol"].tolist()] if not _wl.empty else []
-        except Exception:
-            _syms = []
-        if not _syms:
-            st.info("Your Watchlist is empty — add names on the Watchlist page, or "
-                    "pick another universe.")
-    elif _src == "Paste symbols":
-        _txt = st.text_area("Symbols (comma / space / newline separated)",
-                            key="df_paste", height=90, placeholder="TITAN, CDSL, KPITTECH")
-        _norm = (_txt or "").replace(",", " ").replace("\n", " ").replace("\t", " ")
-        _syms = [t.strip().upper() for t in _norm.split() if t.strip()]
-    else:
-        _n = st.number_input("Top-volume names", min_value=5, max_value=60, value=25,
-                             step=5, key="df_topn")
-        if st.checkbox("Load universe", key="df_load_univ"):
-            try:
-                _syms = cached_fetch_bhavcopy_universe(int(_n))
-            except Exception as _e:
-                st.error(f"Could not load the top-volume universe: {_e}")
-
-    # The two fundamental legs fan out to yfinance statements + NSE ownership per
-    # name, so a big list is slow. Cap hard and say so, rather than hang.
-    _CAP = 50
-    if len(_syms) > _CAP:
-        st.warning(f"{len(_syms)} names — sieving the first {_CAP} "
-                   f"(fundamentals + red-flags are fetched per name).")
-        _syms = _syms[:_CAP]
-
-    with st.expander("Thresholds (defaults match the strategy page)"):
-        _t = tff.Thresholds()
-        _cta, _ctb, _ctc = st.columns(3)
-        with _cta:
-            _t.min_rev_cagr_3y = st.number_input("Min rev CAGR 3Y %", value=float(_t.min_rev_cagr_3y), key="df_t_rev")
-            _t.min_profit_cagr_3y = st.number_input("Min profit CAGR 3Y %", value=float(_t.min_profit_cagr_3y), key="df_t_pro")
-        with _ctb:
-            _t.max_de = st.number_input("Max D/E", value=float(_t.max_de), step=0.1, key="df_t_de")
-            _t.min_interest_cov = st.number_input("Min interest cover ×", value=float(_t.min_interest_cov), step=0.5, key="df_t_cov")
-        with _ctc:
-            _t.min_roce = st.number_input("Min ROCE %", value=float(_t.min_roce), key="df_t_roce")
-            _t.max_base_range = st.number_input("Max base range (F8)", value=float(_t.max_base_range), step=0.01, key="df_t_base")
-
-    if st.button("Run the funnel", type="primary", disabled=not _syms, key="df_run"):
-        _bench = _funnel_bench_12m()
-        if _bench is None:
-            st.warning("Nifty benchmark unavailable — the relative-strength leg (F7) "
-                       "will delete every name under strict. Consider unchecking Strict.")
-        _prog = st.progress(0.0, text="Sieving…")
-        _ctxs = []
-        for _i, _s in enumerate(_syms):
-            _prog.progress((_i + 1) / len(_syms), text=f"{_s}  ({_i + 1}/{len(_syms)})")
-            _ctxs.append(_funnel_context(_s, _bench))
-        _prog.empty()
-        _fr = tff.run_funnel(_ctxs, thresholds=_t, strict=_strict)
-        st.session_state["df_result"] = _fr
-        st.session_state["df_result_bench"] = _bench
-
-    _fr = st.session_state.get("df_result")
-    if _fr is not None:
-        st.markdown(rs.section("Funnel drop-off"), unsafe_allow_html=True)
-        st.caption(f"**{_fr.n_in}** in → **{_fr.n_out}** survive. Each row is where "
-                   f"the universe died — a name is deleted by the *first* filter it fails.")
-        _remaining = _fr.n_in
-        _rows = []
-        for _fid, _label, _killed in _fr.dropoff:
-            _remaining -= _killed
-            _rows.append({"Filter": f"{_fid} {_label}", "Deleted here": _killed,
-                          "Left": _remaining})
-        st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
-
-        if _fr.survivors:
-            st.markdown(rs.section(f"Survivors ({len(_fr.survivors)})"),
-                        unsafe_allow_html=True)
-            _surv = [_fr.results[s] for s in _fr.survivors]
-            for _i in range(0, len(_surv), 3):
-                _cols = st.columns(3)
-                for _col, _r in zip(_cols, _surv[_i:_i + 3]):
-                    with _col:
-                        _render_funnel_survivor(_r)
-        else:
-            st.info("Nothing survived all eight filters. In a subtractive sieve that "
-                    "is a real answer — widen the universe, relax a threshold, or "
-                    "uncheck Strict if too much was deleted for missing data.")
-
-        _deleted = [(s, r) for s, r in _fr.results.items() if not r.survived]
-        if _deleted:
-            with st.expander(f"Deleted names ({len(_deleted)}) — the reject ledger"):
-                _drows = []
-                for _s, _r in _deleted:
-                    _kill = next((o for o in _r.outcomes if o.verdict == tff.DELETE), None)
-                    _drows.append({"Symbol": _s, "Deleted at": _r.deleted_at,
-                                   "Reason": _kill.reason if _kill else "—"})
-                st.dataframe(pd.DataFrame(_drows), hide_index=True,
-                             width="stretch")
-
-    # ── Backtest the price legs — the part of the claim that IS testable ───────
-    with st.expander("Backtest the price legs (F6 ∧ F7 ∧ F8)"):
-        st.caption("Does requiring all three chart footprints beat a random bar in "
-                   "the same tape — and beat any single leg? Point-in-time replay "
-                   "over the universe above. **The fundamental legs F1–F5 are not "
-                   "point-in-time testable** (yfinance serves only current "
-                   "statements), so this measures the chart half only.")
-        if not _syms:
-            st.info("Pick a universe above first.")
-        elif st.button("Run price-legs backtest", key="df_bt_run"):
-            with st.spinner(f"Replaying F6∧F7∧F8 over {len(_syms)} names…"):
-                try:
-                    _bench_df = cached_fetch_nifty50(days=1500)
-                    _res = fbt.backtest_price_funnel(
-                        _syms, lambda s: cached_fetch_ohlcv(s, days=1500), _bench_df)
-                    st.session_state["df_bt_result"] = fbt.format_funnel_backtest(_res)
-                except Exception as _e:
-                    st.session_state["df_bt_result"] = f"Backtest failed: {_e}"
-        if st.session_state.get("df_bt_result"):
-            st.code(st.session_state["df_bt_result"], language=None)
-
 
 # Hidden Treasures — small/micro-cap conviction discovery lane (B-34).
 # Tab 8 — Scanner Hub (SwingEdge-inspired pre-built pattern scanners)
@@ -7727,11 +6931,13 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
     screener_res = st.session_state.get("screener_results")
     universe_mode = st.radio(
         "Universe",
-        ["Full Market (Bhavcopy)", "Screener results", "Manual symbols"],
+        ["Full Market (Bhavcopy)", "Screener results", "Watchlist", "Index",
+         "Manual symbols"],
         key="hub_universe_mode",
         help="Full Market pulls NSE's daily bhavcopy (whole exchange) and takes "
              "the top-N most-traded symbols — not limited to the ~250-stock daily "
-             "pipeline list.",
+             "pipeline list. Watchlist scans the names already on your watchlist. "
+             "Index scans an NSE index's constituents (default NIFTY 500).",
     )
 
     universe: list[str] = []
@@ -7760,6 +6966,31 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
             st.caption(f"Universe: {len(universe)} stocks from screener")
         else:
             st.caption("No screener results yet — run the Daily Screener Pipeline first.")
+    elif universe_mode == "Watchlist":
+        _wl = db.get_watchlist()
+        if not _wl.empty:
+            universe = sorted(_wl["symbol"].dropna().unique().tolist())
+            st.caption(f"Universe: {len(universe)} watchlist names")
+        else:
+            st.info("Watchlist is empty — add names from the Stock Analyzer or Scanner Hub cards.")
+    elif universe_mode == "Index":
+        _idx = st.selectbox(
+            "Index", ["NIFTY 500", "NIFTY 50", "NIFTY Bank", "NIFTY Midcap 150",
+                      "NIFTY Smallcap 250"],
+            key="hub_index",
+            help="Constituents fetched from NSE's index CSV (cached for 1 hour).",
+        )
+        _idx_key = {"NIFTY 500": "nifty500", "NIFTY 50": "nifty50",
+                    "NIFTY Bank": "niftybank", "NIFTY Midcap 150": "niftymidcap150",
+                    "NIFTY Smallcap 250": "niftysmallcap250"}[_idx]
+        with st.spinner(f"Loading {_idx} constituents…"):
+            try:
+                universe = nu.symbols(_idx_key)
+            except Exception as exc:
+                st.error(f"Index fetch failed: {exc}")
+                universe = []
+        st.caption(f"Universe: {len(universe)} {_idx} constituents" if universe
+                   else f"No constituents loaded for {_idx}.")
     else:
         raw = st.text_area("Symbols (comma / newline)", key="hub_manual", height=80)
         universe = [s.strip().upper() for s in raw.replace(",", "\n").splitlines() if s.strip()]
@@ -7988,7 +7219,7 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
             "Register a Windows Scheduled Task that runs all scanners "
             "automatically after market close (default 16:15 IST). "
             "Requires the dashboard Python interpreter and writes results "
-            "to a dated JSON in `tools/cache/`."
+            "to a dated JSON in the cache folder (`cache_paths.CACHE_ROOT`)."
         )
         _sched_time = st.text_input(
             "Run time (HH:MM, 24h)", value="16:15", key="hub_sched_time",
@@ -8043,6 +7274,10 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
                     f"cd /d \"%REPO%\"\n"
                     f"echo. >> \"%LOG%\"\n"
                     f"echo ===== %DATE% %TIME% - daily scanner starting ===== >> \"%LOG%\"\n"
+                    # Through job_audit, so the run is recorded for
+                    # Scheduler Hub -> History (the exit code passes through).
+                    f"set PYTHONIOENCODING=utf-8\n"
+                    f"\"%PYTHON%\" \"%~dp0job_audit.py\" run daily_scanner -- "
                     f"\"%PYTHON%\" \"%~dp0scanner_daily_runner.py\" {_universe_arg}{_scanners_arg} >> \"%LOG%\" 2>&1\n"
                     f"if errorlevel 1 (\n"
                     f"    echo ***** FAILED ***** >> \"%LOG%\"\n"
@@ -8453,7 +7688,7 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
                 fno_only = st.toggle(
                     "F&O only", key="hub_fno",
                     help="Limit to NSE F&O (derivative-eligible) names "
-                         f"({len(fno_set)} in tools/cache/fno_symbols.json)",
+                         f"({len(fno_set)} in fno_symbols.json in the cache folder)",
                 ) if fno_set else False
 
                 def _keep(h: dict) -> bool:
@@ -8656,8 +7891,8 @@ def _pa_pdf_model(sym, df, bench, rating, breakdown, fund, deep,
         "growth": [
             ("Rev CAGR 3Y", _q(d.get("revenue_cagr_3y"), "%") or "-"),
             ("Profit CAGR 3Y", _q(d.get("profit_cagr_3y"), "%") or "-"),
-            ("Net margin", _q(d.get("net_margin"), "%") or "-"),
-            ("OPM", _q(d.get("opm"), "%") or "-"),
+            ("Net margin", _q(d.get("net_margin"), "%", dp=1) or "-"),
+            ("OPM", _q(d.get("opm"), "%", dp=1) or "-"),
             ("Free cash flow", _cr(d.get("fcf")) or "-"),
             ("Debtor days", _q(d.get("debtor_days"), "d", 0) or "-")]
         if d.get("available") else [],
@@ -8690,14 +7925,31 @@ def _pa_pdf_model(sym, df, bench, rating, breakdown, fund, deep,
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Predictive Analysis (Milestone 4) — the consolidated "should I take this
-# trade" surface. PURE COMPOSITION of shipped pieces: M1's Overall Rating
-# (ranked candidate rail from the last Scanner Hub run) + the Chart Tool iframe
-# carrying M2 pattern overlays and the M3 price-projection line + the Setup
-# Intelligence / Council engine from the Stock Analyzer. No new backend.
+# Stock Analyzer — the one per-stock research page. Predictive Analysis (M4,
+# the candidates rail + rating + Chart Tool + council surface) and the classic
+# Stock Analyzer (scores, classic chart, condition table, fundamentals) were
+# merged here on 2026-10-25: one page, every section of both. "Predictive
+# Analysis" survives only as an alias — `?nav=predict`, `pa_symbol` and the
+# old page name are all redirected to this page above the router.
+#
+# ONE symbol key: `selected_symbol` is what the page shows, `last_analyzed`
+# equal to it is what makes it run without a click. Every jump into the page
+# (deep-links, rail buttons, Home's watchlist hover card, roster, Prev/Next)
+# sets both. The search box used to write a private `_sa_manual` that the page
+# preferred over `selected_symbol`, which is why the hover card's "Analyze ↗"
+# opened the page on the wrong (or no) ticker.
 # See wiki/analyses/Dashboard-UI-Roadmap.md §Milestone 4.
 # ──────────────────────────────────────────────────────────────────────────────
-if current_page == "Predictive Analysis":
+if current_page == "Stock Analyzer":
+    # Defined inside the page block, its only user, so it is not one more
+    # module-level statement (test_monolith_ratchet).
+    def _sa_load(sym) -> None:
+        """Point the Stock Analyzer at `sym` and prime the auto-run."""
+        sym = str(sym or "").strip().upper()
+        if sym:
+            st.session_state["selected_symbol"] = sym
+            st.session_state["last_analyzed"] = sym
+
     # Override the global 1440px cap — this page needs the full viewport for the
     # chart iframe, same reason TradingView uses edge-to-edge layout.
     st.markdown(
@@ -8720,18 +7972,99 @@ if current_page == "Predictive Analysis":
         </style>""",
         unsafe_allow_html=True,
     )
-    st.subheader("Predictive Analysis")
+    st.subheader("Stock Analyzer")
     st.caption(
-        "One screen: ranked candidates (left) → annotated chart + ratings + setup "
-        "intelligence (right). Candidates come from the last **Scanner Hub** run, "
-        "from any table sent here with **→ Predictive Analysis**, and from the "
-        "Watchlist; the chart carries the pattern overlays and price projection "
-        "from the Chart Tool."
+        "One screen: candidates (left) → rating, scores, annotated chart, council "
+        "and fundamentals (right). Candidates come from the last **Scanner Hub** "
+        "run, the screener, the Analyzer Roster, any table sent here with "
+        "**→ Stock Analyzer**, and the Watchlist."
     )
+
+    # Beginner-friendly help
+    help_panels.render("stock_analyzer")
+
+    # Consume symbol pushed from Scanner Hub card "↗ Analyze" button
+    _sa_override = st.session_state.pop("sa_symbol_override", None)
+    if _sa_override:
+        _sa_load(_sa_override)
+
+    screener_symbols = sorted(st.session_state["screener_results"]["Symbol"].unique()) \
+        if st.session_state.get("screener_results") is not None else []
 
     pa_left, pa_main = st.columns([1, 3.5], gap="medium")
 
     with pa_left:
+        # Same live typeahead as the ribbon search, over the same
+        # symbol_directory index — so "what is a valid symbol" has ONE answer on
+        # this page and in the bar.
+        #
+        # It reports a pick rather than firing _symbol_jump: the ribbon's job is
+        # to NAVIGATE to the analyzer, and this box is already on it.
+        if _SYMSEARCH is not None:
+            _sa_pick = _SYMSEARCH(options=_symbol_payload(),
+                                  placeholder="Type a name or NSE code…",
+                                  key="sa_symsearch", default=None)
+            if isinstance(_sa_pick, dict) and _sa_pick.get("symbol"):
+                # Nonce-guarded like the ribbon: `picked` is the component's
+                # current VALUE and persists across reruns, so acting on it
+                # directly would re-select on every rerun and pin the page to
+                # one symbol.
+                if _sa_pick.get("n") != st.session_state.get("_sa_pick_n"):
+                    st.session_state["_sa_pick_n"] = _sa_pick["n"]
+                    _sa_load(_sa_pick["symbol"])
+                    st.rerun()
+        else:
+            # Component missing is a packaging accident, not a reason to lose the
+            # ability to analyse an arbitrary symbol.
+            mcol1, mcol2 = st.columns([3, 1])
+            pa_manual = mcol1.text_input("Any symbol", key="pa_manual",
+                                         placeholder="e.g. TITAN",
+                                         label_visibility="collapsed")
+            if mcol2.button("Go", key="pa_go", width="stretch") and pa_manual.strip():
+                _sa_load(pa_manual)
+                st.rerun()
+
+        # ── Screener results: pick + Prev / Next ──────────────────────────
+        if screener_symbols:
+            _sel = st.session_state.get("selected_symbol")
+            if _sel in screener_symbols:
+                st.session_state["sa_from_screener"] = _sel
+            st.selectbox("From screener results", screener_symbols,
+                         key="sa_from_screener",
+                         on_change=lambda: _sa_load(st.session_state["sa_from_screener"]))
+            _cur_idx = screener_symbols.index(_sel) if _sel in screener_symbols else -1
+            _nav_c1, _nav_c2 = st.columns(2)
+            _at_start = _cur_idx <= 0
+            if _nav_c1.button("◀ Prev", key="sa_prev", disabled=_at_start,
+                              width="stretch",
+                              help=(screener_symbols[_cur_idx - 1] if _cur_idx > 0 else "")):
+                _sa_load(screener_symbols[_cur_idx - 1])
+                st.rerun()
+            _at_end = _cur_idx >= len(screener_symbols) - 1 or _cur_idx < 0
+            if _nav_c2.button("Next ▶", key="sa_next", disabled=_at_end,
+                              width="stretch",
+                              help=(screener_symbols[_cur_idx + 1] if not _at_end else "")):
+                _sa_load(screener_symbols[_cur_idx + 1])
+                st.rerun()
+            if _cur_idx >= 0:
+                st.caption(f"{_cur_idx + 1} / {len(screener_symbols)} — **{_sel}**")
+
+        # Show Analyzer Roster if any symbols queued from Scanner Hub cards
+        _sa_roster = st.session_state.get("sa_roster", [])
+        if _sa_roster:
+            with st.expander(f"Analyzer Roster — {len(_sa_roster)} symbol(s)", expanded=True):
+                _rc = st.columns(min(len(_sa_roster), 3))
+                for _ri, _rsym in enumerate(_sa_roster):
+                    with _rc[_ri % 3]:
+                        if st.button(_rsym, key=f"roster_pick_{_rsym}",
+                                     width="stretch",
+                                     help=f"Analyze {_rsym}"):
+                            _sa_load(_rsym)
+                            st.rerun()
+                if st.button("✕ Clear roster", key="roster_clear"):
+                    st.session_state["sa_roster"] = []
+                    st.rerun()
+
         _pa_scroll = st.container(height=680)
     with _pa_scroll:
         hits = st.session_state.get("hub_results") or []
@@ -8749,96 +8082,175 @@ if current_page == "Predictive Analysis":
             key=lambda h: (h.get("overall") is not None, h.get("overall") or 0),
             reverse=True,
         )
-        st.markdown("**Candidates**")
-        if not ranked:
-            st.info("No scanner results found — run a scanner in the Scanner Hub, "
-                    "or type a symbol below.")
-        else:
-            st.caption(f"{len(ranked)} from **{ran_for}** · ranked by Overall Rating")
-            for h in ranked[:30]:
-                _sym = h["symbol"]
-                rcol, tcol, pcol = st.columns([1.2, 1.8, 3.0], gap="small",
-                                              vertical_alignment="center")
-                rcol.markdown(_rating_badge_html(h), unsafe_allow_html=True)
-                if tcol.button(f"**{_sym}**", key=f"pa_view_{_sym}", type="tertiary",
-                               help=f"Analyze {_sym}"):
-                    st.session_state["pa_symbol"] = _sym
-                pcol.badge(str(h.get("pattern_type", ran_for)), color="orange")
-
-        # ── A table sent here with "→ Predictive Analysis" ───────────────
+        # Candidates as rail rows (one switcher, the Home rail's look and hover
+        # chart); the stacked buttons below are the fallback if the component
+        # is missing.
+        import watch_rail as _wrl
         _pa_sent = _pa_sent_load()
-        if _pa_sent and _pa_sent.get("items"):
-            st.divider()
-            _sh1, _sh2 = st.columns([4, 1], vertical_alignment="center")
-            _sh1.markdown(f"**📤 {_pa_sent.get('source', 'Sent list')}** "
-                          f"({len(_pa_sent['items'])})")
-            _sh1.caption("sent " + str(_pa_sent.get("sent_at", ""))[:16].replace("T", " "))
-            if _sh2.button("✕", key="pa_sent_clear", type="tertiary",
-                           help="Clear this sent list"):
+        _cand = _wrl.candidate_lists(hits, ran_for, _pa_sent, db.get_watchlist())
+        _cand_done = False
+        if _cand:
+            _ckeys = [c["key"] for c in _cand]
+            _clab = {c["key"]: f'{c["label"]} {c["count"]}' for c in _cand}
+            _cpick = st.segmented_control(
+                "Candidates", _ckeys, format_func=_clab.get, default=_ckeys[0],
+                key="sa_cand_src_" + "_".join(_ckeys), label_visibility="collapsed")
+            _cl = next((c for c in _cand if c["key"] == _cpick), _cand[0])
+            _ch1, _ch2 = st.columns([5, 1], vertical_alignment="center")
+            _ch1.caption(f'**{_cl["header"]}** · {_cl["count"]} names'
+                         + (" · by Overall Rating" if _cl["key"] == "scanner" else ""))
+            if _cl["key"] == "sent" and _ch2.button("✕", key="pa_sent_clear_rr",
+                                                   type="tertiary",
+                                                   help="Clear this sent list"):
                 _pa_sent_save(None)
                 st.rerun()
-            for _it in _pa_sent["items"][:60]:
-                _ss = _it["symbol"]
-                _stc, _snc = st.columns([1.9, 3.7], gap="small",
-                                        vertical_alignment="center")
-                if _stc.button(f"**{_ss}**", key=f"pa_sent_{_ss}", type="tertiary",
-                               help=f"Analyze {_ss}"):
-                    st.session_state["pa_symbol"] = _ss
-                _snc.badge(str(_it.get("note") or _pa_sent.get("source", "")),
-                           color="blue")
-
-        # ── Watchlist as candidates ──────────────────────────────────────
-        _pa_wl = db.get_watchlist()
-        if _pa_wl is not None and not _pa_wl.empty:
-            _scanner_syms = {h["symbol"] for h in ranked} if ranked else set()
-            # …and not already listed in the sent block above
-            if _pa_sent and _pa_sent.get("items"):
-                _scanner_syms |= {it["symbol"] for it in _pa_sent["items"]}
-            _wl_only = _pa_wl[~_pa_wl["symbol"].isin(_scanner_syms)]
-            if not _wl_only.empty:
-                st.divider()
-                st.markdown(f"**♥ Watchlist** ({len(_wl_only)})")
-                for _, _wr in _wl_only.iterrows():
-                    _ws = _wr["symbol"]
-                    _wtc, _wnc = st.columns([1.9, 3.7], gap="small",
-                                            vertical_alignment="center")
-                    if _wtc.button(f"**{_ws}**", key=f"pa_wl_{_ws}", type="tertiary",
-                                   help=f"Analyze {_ws}"):
-                        st.session_state["pa_symbol"] = _ws
-                    _wn = _wr.get("notes") or ""
-                    _wnc.badge(f"watchlist · {_wn}" if _wn else "watchlist", color="green")
-
-    with pa_left:
-        if _SYMSEARCH is not None:
-            _pa_pick = _SYMSEARCH(options=_symbol_payload(),
-                                  placeholder="Search symbol…",
-                                  key="pa_symsearch", default=None)
-            if isinstance(_pa_pick, dict) and _pa_pick.get("symbol"):
-                if _pa_pick.get("n") != st.session_state.get("_pa_pick_n"):
-                    st.session_state["_pa_pick_n"] = _pa_pick["n"]
-                    st.session_state["pa_symbol"] = _pa_pick["symbol"].strip().upper()
+            _cres = dpages.sa_candidate_table(
+                _cl, key=f"sa_cand_{_cl['key']}",
+                current=st.session_state.get("selected_symbol"))
+            if _cres is not None:
+                _cand_done = True
+                if _cres:
+                    _sa_load(_cres)
                     st.rerun()
-        else:
-            mcol1, mcol2 = st.columns([3, 1])
-            pa_manual = mcol1.text_input("Any symbol", key="pa_manual",
-                                         placeholder="e.g. TITAN",
-                                         label_visibility="collapsed")
-            if mcol2.button("Go", key="pa_go", width="stretch") and pa_manual.strip():
-                st.session_state["pa_symbol"] = pa_manual.strip().upper()
+        if not _cand_done:
+            st.markdown("**Candidates**")
+            if not ranked:
+                st.info("No scanner results found — run a scanner in the Scanner Hub, "
+                        "or type a symbol above.")
+            else:
+                st.caption(f"{len(ranked)} from **{ran_for}** · ranked by Overall Rating")
+                for h in ranked[:30]:
+                    _sym = h["symbol"]
+                    rcol, tcol, pcol = st.columns([1.2, 1.8, 3.0], gap="small",
+                                                  vertical_alignment="center")
+                    rcol.markdown(_rating_badge_html(h), unsafe_allow_html=True)
+                    if tcol.button(f"**{_sym}**", key=f"pa_view_{_sym}", type="tertiary",
+                                   help=f"Analyze {_sym}"):
+                        _sa_load(_sym)
+                    pcol.badge(str(h.get("pattern_type", ran_for)), color="orange")
+
+            # ── A table sent here with "→ Stock Analyzer" ────────────────────
+            _pa_sent = _pa_sent_load()
+            if _pa_sent and _pa_sent.get("items"):
+                st.divider()
+                _sh1, _sh2 = st.columns([4, 1], vertical_alignment="center")
+                _sh1.markdown(f"**📤 {_pa_sent.get('source', 'Sent list')}** "
+                              f"({len(_pa_sent['items'])})")
+                _sh1.caption("sent " + str(_pa_sent.get("sent_at", ""))[:16].replace("T", " "))
+                if _sh2.button("✕", key="pa_sent_clear", type="tertiary",
+                               help="Clear this sent list"):
+                    _pa_sent_save(None)
+                    st.rerun()
+                for _it in _pa_sent["items"][:60]:
+                    _ss = _it["symbol"]
+                    _stc, _snc = st.columns([1.9, 3.7], gap="small",
+                                            vertical_alignment="center")
+                    if _stc.button(f"**{_ss}**", key=f"pa_sent_{_ss}", type="tertiary",
+                                   help=f"Analyze {_ss}"):
+                        _sa_load(_ss)
+                    _snc.badge(str(_it.get("note") or _pa_sent.get("source", "")),
+                               color="blue")
+
+            # ── Watchlist as candidates ──────────────────────────────────────
+            _pa_wl = db.get_watchlist()
+            if _pa_wl is not None and not _pa_wl.empty:
+                _scanner_syms = {h["symbol"] for h in ranked} if ranked else set()
+                # …and not already listed in the sent block above
+                if _pa_sent and _pa_sent.get("items"):
+                    _scanner_syms |= {it["symbol"] for it in _pa_sent["items"]}
+                _wl_only = _pa_wl[~_pa_wl["symbol"].isin(_scanner_syms)]
+                if not _wl_only.empty:
+                    st.divider()
+                    st.markdown(f"**♥ Watchlist** ({len(_wl_only)})")
+                    for _, _wr in _wl_only.iterrows():
+                        _ws = _wr["symbol"]
+                        _wtc, _wnc = st.columns([1.9, 3.7], gap="small",
+                                                vertical_alignment="center")
+                        if _wtc.button(f"**{_ws}**", key=f"pa_wl_{_ws}", type="tertiary",
+                                       help=f"Analyze {_ws}"):
+                            _sa_load(_ws)
+                        _wn = _wr.get("notes") or ""
+                        _wnc.badge(f"watchlist · {_wn}" if _wn else "watchlist", color="green")
 
     with pa_main:
-        pa_sym = st.session_state.get("pa_symbol")
-        if not pa_sym:
-            st.info("Pick a candidate on the left (→) or type a symbol to load the "
-                    "annotated chart, ratings breakdown, and setup intelligence.")
+        # Candidates parked by the ribbon search when what was typed was a prefix
+        # rather than a ticker. This is the chart tool's typeahead dropdown, one
+        # step later: Streamlit cannot filter a list per keystroke (a widget only
+        # reports on Enter or blur), so the choice is offered after submit instead
+        # of during typing. Same directory, same ranking, same NSE/BSE reality.
+        _sa_typed, _sa_matches = st.session_state.get("tb_search_matches", (None, []))
+        if _sa_matches:
+            st.caption(f"No exact NSE ticker for **{_sa_typed}** — {len(_sa_matches)} match"
+                       f"{'es' if len(_sa_matches) != 1 else ''}:")
+            _mc = st.columns(min(len(_sa_matches), 4))
+            for _mi, _m in enumerate(_sa_matches):
+                with _mc[_mi % 4]:
+                    if st.button(f"{_m['display']}", key=f"tb_match_{_m['display']}",
+                                 width="stretch",
+                                 help=_m.get("name") or _m["display"]):
+                        _sa_load(_m["display"])
+                        st.session_state.pop("tb_search_matches", None)
+                        st.rerun()
+                    st.caption(f"<span style='font-size:10.5px;color:{_T['text_muted']}'>"
+                               f"{(_m.get('name') or '')[:34]}</span>",
+                               unsafe_allow_html=True)
+            if st.button("✕ Dismiss", key="tb_match_clear"):
+                st.session_state.pop("tb_search_matches", None)
+                st.rerun()
+
+        # Resolved a prefix/typo to a single ticker. Worth one line: the page is
+        # about to show a company nobody typed the exact name of.
+        _sa_res = st.session_state.pop("tb_search_resolved", None)
+        if _sa_res:
+            _typed, _to, _nm = _sa_res
+            st.caption(f"**{_typed}** → **{_to}**{f' · {_nm}' if _nm else ''} "
+                       f"(only NSE match)")
+
+        # Typed something the directory has never heard of. Say so once — the
+        # analysis below still runs, and its own failure message is the detail.
+        _sa_miss = st.session_state.pop("tb_search_miss", None)
+        if _sa_miss:
+            st.caption(f"**{_sa_miss}** is not in the NSE symbol directory — analysing "
+                       f"it anyway, in case the directory is behind on a new listing.")
+
+        # With a screener list and nothing picked yet, its first row is the
+        # symbol — as before, it waits for the Analyze click.
+        symbol = (st.session_state.get("selected_symbol")
+                  or (screener_symbols[0] if screener_symbols else "") or "").strip().upper()
+
+        _lb_c, _go_c = st.columns([5, 1], vertical_alignment="bottom")
+        with _lb_c:
+            tf_choice = st.select_slider(
+                "Chart lookback",
+                options=["3M", "6M", "1Y", "2Y", "5Y", "10Y", "Max"],
+                value="Max",
+            )
+        _tf_map = {"3M": 90, "6M": 180, "1Y": 365, "2Y": 730, "5Y": 1825, "10Y": 3650, "Max": 0}
+        tf_days = _tf_map[tf_choice]
+        _sa_go = _go_c.button("Analyze", type="primary", width="stretch")
+
+        if not (_sa_go or (symbol and st.session_state.get("last_analyzed") == symbol)):
+            st.info("Pick a candidate on the left or type a symbol to load the "
+                    "rating, scores, annotated chart, council and fundamentals."
+                    + (f" **{symbol}** is selected — press **Analyze**." if symbol else ""))
+        elif not symbol:
+            st.warning("Enter or pick a symbol first.")
         else:
-            pa_df = cached_fetch_ohlcv(pa_sym, enforce_liquidity=False)
-            if pa_df is None:
-                st.error(f"No usable data for {pa_sym} — fewer than {sp.MIN_BARS} "
+            st.session_state["last_analyzed"] = symbol
+            with st.spinner(f"Fetching {symbol}..."):
+                # enforce_liquidity=False: the user asked for THIS symbol.
+                # `df` follows the lookback (scores, classic chart); `pa_df` is
+                # the default frame the Overall Rating, smart money, council and
+                # PDF have always been computed on, so they match the scanner.
+                df = cached_fetch_ohlcv(symbol, days=tf_days, enforce_liquidity=False)
+                pa_df = cached_fetch_ohlcv(symbol, enforce_liquidity=False)
+            if df is None or pa_df is None:
+                st.error(f"No usable data for {symbol} — fewer than {sp.MIN_BARS} "
                          f"daily bars, or not on yfinance under that NSE code.")
             else:
-                _thin_volume_note(pa_df, pa_sym)
+                _thin_volume_note(pa_df, symbol)
                 pa_bench = cached_fetch_nifty50()
+                nifty_df = cached_fetch_nifty50(days=tf_days)
                 _pa_w = st.session_state.get("hub_overall_weights", OVERALL_WEIGHTS)
                 pa_rating, pa_bd = _overall_rating(pa_df, pa_bench, _pa_w)
                 pa_chips = "".join(
@@ -8852,9 +8264,17 @@ if current_page == "Predictive Analysis":
                     f'margin-bottom:4px;">'
                     f'{_rating_badge_html({"overall": pa_rating, "overall_breakdown": pa_bd or {}})}'
                     f'<span style="font-size:20px;font-weight:800;color:#3a2a1e;'
-                    f'margin-right:12px;">{pa_sym}</span>{pa_chips}</div>',
+                    f'margin-right:12px;">{symbol}</span>{pa_chips}</div>',
                     unsafe_allow_html=True,
                 )
+
+                # FR-1 — identity header + valuation/quality strip lead the page:
+                # who is this company and what does it cost, before any signal.
+                with st.spinner("Fetching fundamentals & statements..."):
+                    _fund = cached_fetch_fundamentals(symbol)
+                    _deep = cached_fundamentals_deep(symbol)
+                render_fundamental_header(symbol, df, _fund, _deep)
+                render_fundamental_signals(fscore.score_all(_fund, _deep))
 
                 # ── B-130 + B-131: Stock Summary & Smart Money Flow ──────
                 _card_l, _card_r = st.columns(2)
@@ -8883,7 +8303,7 @@ if current_page == "Predictive Analysis":
                             f'display:inline-block;">{"✓" if v else "✗"} {k.split(" ",1)[1]}</span>'
                             for k, v in _pa_conds.items()
                         )
-                        _pa_patterns = db.get_symbol_patterns(pa_sym)
+                        _pa_patterns = db.get_symbol_patterns(symbol)
                         _pa_pat_chips = "".join(
                             f'<span style="background:#fef3c7;color:#92400e;border-radius:4px;'
                             f'padding:2px 8px;font-size:11px;margin:2px 3px;'
@@ -8913,7 +8333,6 @@ if current_page == "Predictive Analysis":
                         _smf_bars, _smf_acc, _smf_dist = _smf["bars"], _smf["acc"], _smf["dist"]
                         _smf_n = _smf["n"]
                         _smf_verdict, _smf_vc = _smf["verdict"], _smf["color"]
-                        _smf_bar_w = max(1, int(100 / max(_smf_n, 1)))
                         _smf_strip = "".join(
                             f'<div style="flex:1;height:32px;background:{c};'
                             f'margin-right:1px;border-radius:1px;"></div>'
@@ -8958,28 +8377,171 @@ if current_page == "Predictive Analysis":
                     except Exception:
                         pass
 
-                # Annotated chart — the Chart Tool iframe carries every overlay the
-                # user has enabled there (M2 base zones, harmonic, trendlines, M3
-                # price projection, MA Bias, …). Indicator selection persists in
-                # the Chart Tool's own localStorage, so it survives reloads.
-                import pa_chart_focus as _pcf
-                _ctx, _note = _pcf.render_pin_bar(pa_sym)
-                st.caption(_note)
-                render_chart_tool(pa_sym, height=1080, query=_pcf.chart_query(
-                    pa_sym, _ctx, st.session_state.get("pa_pins", [])))
+                # ── Scores on the lookback frame ─────────────────────────
+                mv_score, mv_conds = sp.score_minervini(df, nifty_df=nifty_df)
+                tf_score, tf_conds = sp.score_technofunda(df)
+                ew = ew_module.analyze_ew(df)
+                cs_score, cs_conds, rs_pct, _ = _compute_canslim(df, nifty_df)
 
-                # Setup Intelligence + Council — same engine as the Stock Analyzer.
-                st.divider()
-                with st.spinner("Running deterministic council…"):
-                    pa_fund = cached_fetch_fundamentals(pa_sym)
-                    pa_bundle, pa_bull, pa_bear, pa_card = council.run_council(
-                        pa_sym, pa_df, pa_bench, pa_fund, regime=nifty_regime
-                    )
-                render_setup_intelligence(
-                    council.setup_intelligence(pa_bundle, pa_bull, pa_bear, pa_card)
+                c1, c2, c3, c4, c5 = st.columns(5)
+                c1.metric("Minervini", f"{mv_score}/8")
+                c2.metric("TechnoFunda", f"{tf_score}/6")
+                c3.metric("Total", f"{mv_score + tf_score}/14")
+                c4.metric("EW Confidence", f"{ew['confidence']}%")
+                c5.metric("CANSLIM (RS)", f"{cs_score}/4",
+                           delta=f"{rs_pct:+.1f}% vs Nifty",
+                           delta_color="normal")
+
+                st.info(
+                    f"**Wave Position:** {ew['wave_pos']}  |  "
+                    f"**Extension Risk:** {ew['ext_risk']}  |  "
+                    f"**OWL:** {ew['owl_signal']}  |  **PTF:** {ew['ptf_signal']}  \n"
+                    f"{ew['note']}"
                 )
-                with st.expander("Council drill-down (Bull / Bear / Judge)"):
-                    render_council(pa_bundle, pa_bull, pa_bear, pa_card)
+                render_context_ladder(symbol, pa_df, pa_bench)
+                render_event_cascade(symbol, pa_df, pa_bench)
+
+                # UI-2 — the Chart Tool is the default chart. The classic Plotly
+                # chart stays one click away because it is not strictly a
+                # subset: RS Line, TSI and CPR exist only there. Until those are
+                # ported, dropping it outright would lose three indicators to
+                # gain a nicer canvas.
+                classic_chart = st.toggle(
+                    "Classic chart (RS Line · TSI · CPR)",
+                    key="sa_classic_chart",
+                    help="The Chart Tool is richer — live crosshair, volume "
+                         "profile, Elliott/VCP/harmonic overlays, price "
+                         "projection — but it does not yet carry the RS Line, "
+                         "TSI or CPR panes. Flip this when you need those.",
+                )
+
+                # ── Chart sizing ──────────────────────────────────────────────
+                # Applies to whichever chart is showing. Both renderers are
+                # fixed-height by construction — the Chart Tool is an iframe and
+                # Plotly figures carry an explicit height — so vertical size is
+                # the one dimension `use_container_width` cannot solve, and the
+                # right value depends on the monitor rather than on the data.
+                # The Chart Tool defaults to 1080, the height Predictive Analysis
+                # gave it; the classic chart keeps its own default.
+                with st.expander("Chart size"):
+                    _sz1, _sz2 = st.columns(2)
+                    with _sz1:
+                        _h_min, _h_def = ((CHART_H_MIN_CLASSIC, CHART_H_DEFAULT_CLASSIC)
+                                          if classic_chart
+                                          else (CHART_H_MIN_TOOL, 1080))
+                        sa_chart_h = st.slider(
+                            "Chart height (px)", _h_min, CHART_H_MAX, _h_def, 50,
+                            key=f"sa_chart_h_{'classic' if classic_chart else 'tool'}",
+                            help="Vertical size of the chart. The two chart modes "
+                                 "keep separate values — the Chart Tool is one "
+                                 "pane and the classic chart stacks six, so they "
+                                 "do not want the same number.")
+                    with _sz2:
+                        if classic_chart:
+                            sa_price_share = st.slider(
+                                "Price pane share (%)", 38, int(PRICE_SHARE_MAX * 100),
+                                38, 1, key="sa_price_share",
+                                help="How much of the figure the candles get. The "
+                                     "default 38% is why raising height alone can "
+                                     "feel like it did not help — everything grows "
+                                     "together. Raising this takes room from the "
+                                     "oscillators instead.")
+                        else:
+                            sa_price_share = None
+                            st.caption("Pane share applies to the classic chart — "
+                                       "the Chart Tool manages its own sub-panes.")
+
+                if classic_chart:
+                    show_harmonic = st.checkbox(
+                        "Show Harmonic Pattern (Gartley/Bat/Butterfly/Crab)",
+                        key="sa_harmonic",
+                        help="Detects the most recent completed XABCD harmonic pattern "
+                             "with a valid PRZ within the last ~10 bars. Plots entry, "
+                             "stop (beyond X), and 0.382 / 0.618 / 1.0-of-AD targets.",
+                    )
+                    harmonic = hp.detect_last_pattern(df) if show_harmonic else None
+                    if show_harmonic:
+                        if harmonic:
+                            t = harmonic["trade"]
+                            st.success(
+                                f"**{harmonic['pattern']} ({harmonic['direction']})** — "
+                                f"Entry {t['entry']} · Stop {t['stop']} · "
+                                f"T1 {t['targets'][0]} / T2 {t['targets'][1]} / T3 {t['targets'][2]} · "
+                                f"R:R to T2 = {t['rr_to_t2']} · D pivot {harmonic['age_bars']} bars ago"
+                            )
+                        else:
+                            st.caption("No active harmonic pattern completing in the last 10 bars.")
+
+                    st.plotly_chart(
+                        build_chart(symbol, df, ew, nifty_df=nifty_df,
+                                    harmonic=harmonic, height=sa_chart_h,
+                                    price_share=(sa_price_share / 100.0
+                                                 if sa_price_share else None)),
+                        width="stretch")
+                else:
+                    # Annotated chart — the Chart Tool iframe carries every
+                    # overlay the user has enabled there (M2 base zones,
+                    # harmonic, trendlines, M3 price projection, MA Bias, …).
+                    # Indicator selection persists in the Chart Tool's own
+                    # localStorage, so it survives reloads. Harmonic lives on
+                    # its own indicator menu, so the checkbox above stays with
+                    # the classic chart it drives.
+                    import pa_chart_focus as _pcf
+                    _ctx, _note = _pcf.render_pin_bar(symbol)
+                    st.caption(_note)
+                    if not render_chart_tool(symbol, height=sa_chart_h, query=_pcf.chart_query(
+                            symbol, _ctx, st.session_state.get("pa_pins", []))):
+                        # Server down. Fall back to the classic chart rather than
+                        # leaving the page chartless behind a warning — this is
+                        # the analysis surface, and every read below assumes you
+                        # have looked at the price.
+                        #
+                        # The height carries over, but NOT the pane share: this
+                        # path is reached with the Chart Tool selected, so
+                        # `sa_price_share` is None and the classic chart keeps
+                        # its own default.
+                        st.plotly_chart(
+                            build_chart(symbol, df, ew, nifty_df=nifty_df,
+                                        height=sa_chart_h),
+                            width="stretch")
+
+                # ── Side-by-side: condition table (left) + chart preview (right) ──
+                sa_cond_col, sa_chart_col = st.columns([1, 1.4], gap="medium")
+                with sa_cond_col:
+                    render_condition_table(mv_conds, tf_conds, cs_conds)
+                with sa_chart_col:
+                    # Embed the Chart Tool iframe beside the condition table so
+                    # the pattern context is visible while reading the scores.
+                    _chart_inline_url = (
+                        f"http://localhost:{CHART_TOOL_PORT}/?symbol="
+                        f"{symbol if ('.' in symbol or symbol.startswith('^')) else symbol + '.NS'}"
+                        f"&tf=1d"
+                    )
+                    st.markdown("**Chart preview**")
+                    st.iframe(_chart_inline_url, height=460)
+                    st.caption(
+                        f"[Open full chart ↗]({_chart_inline_url}) · "
+                        "Chart Tool must be running on :5001"
+                    )
+
+                # ── 3-POV Council: Bull / Bear / Judge ──
+                st.divider()
+                with st.spinner("Running deterministic council..."):
+                    bundle, bull, bear, card = council.run_council(
+                        symbol, pa_df, pa_bench, _fund, regime=nifty_regime
+                    )
+                _sa_intel = council.setup_intelligence(bundle, bull, bear, card)
+
+                # Plain-language summary first, then the Bull/Bear/Judge drill-down.
+                render_setup_intelligence(_sa_intel)
+
+                # Ownership sits directly under the setup read: the structural
+                # leg that says who has been buying the thing the setup likes.
+                render_ownership_flow(symbol)
+
+                with st.expander("🧭 Council Verdict — Bull vs Bear vs Judge",
+                                 expanded=True):
+                    render_council(bundle, bull, bear, card)
 
                 # ── Historical pattern metrics (overhead · extension · VCP ·
                 #    radar · exceptional volume) — from the bars already loaded.
@@ -8988,38 +8550,34 @@ if current_page == "Predictive Analysis":
                 # over two years (500 sessions); the page's own frame is 300,
                 # so give this panel its own longer frame (+20 for RSI warm-up).
                 # The council keeps pa_df, so its outputs are unchanged.
-                _pm_df = cached_fetch_ohlcv(pa_sym, days=PM_HISTORY_BARS,
+                _pm_df = cached_fetch_ohlcv(symbol, days=PM_HISTORY_BARS,
                                             enforce_liquidity=False)
                 if _pm_df is None or len(_pm_df) < len(pa_df):
                     _pm_df = pa_df
                 render_pattern_metrics(_pm_df, pa_bench, key="pa_pm")
 
-                # ── Reused Stock Analyzer sections ───────────────────────
                 st.divider()
-                with st.spinner("Fetching fundamentals & statements…"):
-                    _pa_deep = cached_fundamentals_deep(pa_sym)
-                render_fundamental_header(pa_sym, pa_df, pa_fund, _pa_deep)
-                render_fundamental_signals(fscore.score_all(pa_fund, _pa_deep))
-                render_ownership_flow(pa_sym)
+                render_momentum_meter(df)
+                render_timeframe_board(symbol, df)
 
-                render_momentum_meter(pa_df)
-                render_timeframe_board(pa_sym, pa_df)
-
-                with st.expander("Fundamental history"):
-                    render_fundamental_history(_pa_deep)
-                with st.expander("Peer comparison"):
-                    render_peer_comparison(pa_sym)
-                with st.expander("Red flags"):
-                    _pa_rf = cached_red_flags(pa_sym)
-                    render_red_flags(_pa_rf)
+                with st.expander("Fundamental history", expanded=True):
+                    render_fundamental_history(_deep)
+                with st.expander("Peer comparison", expanded=True):
+                    render_peer_comparison(symbol)
+                with st.expander("Red flags", expanded=True):
+                    _rf_res = cached_red_flags(symbol)
+                    render_red_flags(_rf_res)
+                    _render_screener_unlock(_rf_res)
                 with st.expander("Scenario analysis"):
-                    render_scenarios(scen.build(_pa_deep), _pa_deep)
+                    render_scenarios(scen.build(_deep), _deep)
                 with st.expander("Conference calls"):
-                    render_concalls(cached_concalls(pa_sym))
+                    render_concalls(cached_concalls(symbol))
+                    from desk_pages import llm_filings as _llmf   # local LLM reads (LM Studio)
+                    _llmf.render(symbol)
 
-                if st.button("Add to Watchlist", key="pa_wl"):
-                    db.add_watchlist_symbol(pa_sym, "From Predictive Analysis")
-                    st.success(f"{pa_sym} added to watchlist.")
+                if st.button("Add to Watchlist", key="sa_wl"):
+                    db.add_watchlist_symbol(symbol, "From Stock Analyzer")
+                    st.success(f"{symbol} added to watchlist.")
 
                 # ── PDF of the whole page, collapsed sections expanded ───
                 # Built on request, like the Opportunity Hub export:
@@ -9027,35 +8585,45 @@ if current_page == "Predictive Analysis":
                 # never export.
                 st.divider()
                 _pdf_c1, _pdf_c2 = st.columns([1, 3], vertical_alignment="center")
-                _pdf_c2.caption("One PDF of this page for this ticker — every "
-                                "collapsed section expanded, six horizons and "
-                                "horizon geometry included, a static price chart "
-                                "in place of the Chart Tool. Text is selectable "
-                                "and searchable.")
-                if _pdf_c1.button(f"📄 Build PDF — {pa_sym}", key="pa_pdf_go",
+                _pdf_c2.caption("One PDF of this page for this ticker — rating, "
+                                "scores, council, six horizons, horizon geometry "
+                                "and every fundamental section, a static price "
+                                "chart in place of the Chart Tool. Text is "
+                                "selectable and searchable.")
+                if _pdf_c1.button(f"📄 Build PDF — {symbol}", key="sa_pdf_go",
                                   width="stretch"):
                     with st.spinner("Rendering the report…"):
                         try:
                             _pa_size = None
-                            if pa_card.size_pct is not None:
+                            if card.size_pct is not None:
                                 _pa_size = prisk.size_note(prisk.reconcile_size(
-                                    pa_card.size_pct, verdict,
+                                    card.size_pct, verdict,
                                     portfolio_summary.get("open_count", 0)))
-                            _pa_pdf = pa_report.render_pdf(_pa_pdf_model(
-                                pa_sym, pa_df, pa_bench, pa_rating, pa_bd,
-                                pa_fund, _pa_deep, pa_bull, pa_bear, pa_card,
-                                council.setup_intelligence(pa_bundle, pa_bull,
-                                                           pa_bear, pa_card),
-                                _pm_df, size_note=_pa_size))
+                            _sa_pdf = pa_report.render_pdf(_pa_pdf_model(
+                                symbol, pa_df, pa_bench, pa_rating, pa_bd,
+                                _fund, _deep, bull, bear, card, _sa_intel,
+                                _pm_df, size_note=_pa_size,
+                                page_title="Stock Analyzer",
+                                analyzer_scores={
+                                    "pairs": [("Minervini", f"{mv_score}/8"),
+                                              ("TechnoFunda", f"{tf_score}/6"),
+                                              ("Total", f"{mv_score + tf_score}/14"),
+                                              ("EW confidence", f"{ew['confidence']}%"),
+                                              ("CANSLIM (RS)", f"{cs_score}/4 "
+                                               f"({rs_pct:+.1f}% vs Nifty)")],
+                                    "ew": (f"Wave position: {ew['wave_pos']} | "
+                                           f"Extension risk: {ew['ext_risk']} | "
+                                           f"OWL: {ew['owl_signal']} | PTF: "
+                                           f"{ew['ptf_signal']}. {ew['note']}")}))
                         except Exception as exc:
                             st.error(f"PDF render failed: {exc}")
-                            _pa_pdf = None
-                    if _pa_pdf:
-                        _pa_fn = pa_report.file_name(pa_sym)
-                        st.download_button(f"⬇ {_pa_fn}", _pa_pdf, file_name=_pa_fn,
+                            _sa_pdf = None
+                    if _sa_pdf:
+                        _sa_fn = pa_report.file_name(symbol, page="stock-analyzer")
+                        st.download_button(f"⬇ {_sa_fn}", _sa_pdf, file_name=_sa_fn,
                                            mime="application/pdf", type="primary",
-                                           key="pa_pdf_dl")
-                        st.caption(f"{len(_pa_pdf) / 1024:.0f} KB")
+                                           key="sa_pdf_dl")
+                        st.caption(f"{len(_sa_pdf) / 1024:.0f} KB")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -9516,6 +9084,8 @@ if current_page == "Sector Map":
 
     # Legacy path — kept working rather than deleted: an existing screener.in
     # export is still a valid input, and `load_wide_export` reads both shapes.
+    # Nothing writes new exports any more (the page that did was removed
+    # 2026-11-29), so this only re-runs on files already on disk.
     export_files = _out.find("screener_export_*.csv")
     col_regen, col_src = st.columns([1, 3])
     with col_regen:
@@ -9526,15 +9096,15 @@ if current_page == "Sector Map":
                 "Re-run sector_rotation + sector_rotation_trail on the most recent "
                 "screener export to produce a fresh dated orbit map."
                 if export_files else
-                "No screener_export_*.csv found. Run a screener.in query in "
-                "Other Screeners → Pipeline → Sector Rotation first."
+                "No screener_export_*.csv found. Use 🛰 Rebuild from NSE "
+                "filings above instead."
             ),
         )
     with col_src:
         if export_files:
             st.caption(f"Regenerate source: `{export_files[0].name}`")
         else:
-            st.caption("No screener export found yet — run one in **Other Screeners** first.")
+            st.caption("No legacy screener export on disk — use **🛰 Rebuild from NSE filings** above.")
 
     if regen_clicked and export_files:
         try:
@@ -9562,8 +9132,7 @@ if current_page == "Sector Map":
     else:
         st.info(
             "No orbit chart found yet. "
-            "Go to **Other Screeners** → run a screener.in query → **Pipeline → Sector Rotation** "
-            "to generate it."
+            "Use **🛰 Rebuild from NSE filings** above to generate it."
         )
 
     # Saved sector rotation table — follow the selected orbit snapshot's date when possible
@@ -10810,7 +10379,8 @@ if current_page == "India Market Intel":
             col_config["Chart"] = st.column_config.LinkColumn("Chart", display_text="📈 Open", width="small")
         if "Analyze" in df_deals.columns:
             col_config["Analyze"] = _analyze_colcfg()
-        uit.paginated_df(df_deals.style.apply(_row_color, axis=1), key="deals_main",
+        # Four tables (bulk/block × BSE/NSE) share this helper: key per table.
+        uit.paginated_df(df_deals.style.apply(_row_color, axis=1), key=f"deals_{filter_key}",
                       column_config=col_config)
 
     with intel_tabs[0]:

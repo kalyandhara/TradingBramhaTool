@@ -6,8 +6,8 @@ SR-0. Why this exists
 from `nseindia.com/api/quote-equity`. That endpoint now returns **403 for every
 symbol** (verified 2026-08-01 across RELIANCE / TCS / TITAN / HDFCBANK /
 SUNPHARMA / TATASTEEL — 6 of 6). Because `build_dataset` *skips* any symbol whose
-industry or cap is None, the whole Other Screeners -> Pipeline -> Sector Rotation
-path had been producing an **empty frame** — no error, just no rows. That is the
+industry or cap is None, the whole screener -> Pipeline -> Sector Rotation path
+(on a desk page since removed, 2026-11-29) had been producing an **empty frame** — no error, just no rows. That is the
 same failure shape the wiki log records for DS-2, one layer down.
 
 NSE's index-constituent archive CSVs are not behind the API gateway and carry the
@@ -39,11 +39,12 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE      = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache"
+CACHE_DIR = CACHE_ROOT
 #: Constituent lists are reconstituted about twice a year; a week is generous
 #: and still means a rename cannot go stale for a whole quarter.
 CACHE_TTL = 7 * 24 * 3600
@@ -53,6 +54,16 @@ INDEX_CSVS = {
     "nifty200": "https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv",
     "nifty100": "https://nsearchives.nseindia.com/content/indices/ind_nifty100list.csv",
     "nifty50":  "https://nsearchives.nseindia.com/content/indices/ind_nifty50list.csv",
+    # Home breadth sub-lines (breadth_strip.SUB_UNIVERSES). All three sit inside
+    # the NIFTY 500, so they filter its download rather than fetch history.
+    # Midcap 150 / Smallcap 250 are the same lists smallcap_universe caches for
+    # the CAP column; read here so breadth shares nse_universe's stale-cache
+    # fallback instead of smallcap_universe's handful-of-names bundled one.
+    "niftybank": "https://nsearchives.nseindia.com/content/indices/ind_niftybanklist.csv",
+    "niftymidcap150":
+        "https://nsearchives.nseindia.com/content/indices/ind_niftymidcap150list.csv",
+    "niftysmallcap250":
+        "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap250list.csv",
     # ~750 names: the broadest list NSE publishes as a CSV. Used as the
     # "index constituent vs beyond" split on the deal board, where it is a
     # MEMBERSHIP test, not a size cut.

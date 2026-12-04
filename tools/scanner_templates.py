@@ -3678,7 +3678,8 @@ def scan_support_breakdown(df: pd.DataFrame) -> dict | None:
     vol_ok = vol_x >= 1.0
 
     entry = last
-    stop = round(bk_level * 1.005, 2)   # just above the breakdown level
+    # B-183h: bk_level×1.005 had 80.7% noise_stop_share; widen to bk_level+ATR
+    stop = round(bk_level + atr, 2)
     risk = stop - entry
     if risk <= 0:
         return None
@@ -4217,7 +4218,8 @@ def scan_liquidity_sweep(df: pd.DataFrame, max_bars_ago: int = 3,
     if last <= ev["level"] * 0.995:
         return None
 
-    stop = round(wick_low * 0.995, 2)
+    # B-183h/B-41p: wick_low×0.995 had 64.9% noise_stop_share; widen to wick_low−1.5×ATR
+    stop = round(wick_low - 1.5 * atr, 2)
     risk = last - stop
     if risk <= 0:
         return None
@@ -4340,6 +4342,283 @@ def scan_liquidity_sweep_bear(df: pd.DataFrame, max_bars_ago: int = 3,
         "stop": invalidation,
         "target": None,
         "vol_x50d": round(vol_x, 2),
+    }
+
+
+# ── B-182 · Bull Trap — failed breakout on weak volume with bearish divergence ──
+# Every threshold is a named prior, fixed in the B-182 pre-registration
+# (trading-wiki analyses/Bull-Trap-Detector.md) before any forward return.
+BT_RES_LOOKBACK = 20     # resistance = highest high of the prior 20 sessions
+BT_FAIL_BARS = 3         # close back below it within 3 sessions of the breakout
+BT_WEAK_VOL_X = 1.0      # breakout-bar volume below the prior 20-session average
+BT_DIV_MIN_PTS = 3.0     # RSI(14) at the new high this many points under RSI at the old high
+BT_MIN_RES_AGE = 5       # the old high must be at least 5 sessions before the breakout
+BT_MIN_GAP = 10          # at most one event per 10 sessions
+#: RSI is not read for divergence in the first 100 bars of the frame: Wilder's
+#: RSI needs that long to forget its seed. Found on SUNPHARMA before the run —
+#: a 300-bar window read a 4.5-pt divergence that the full history reads as 0.3.
+BT_RSI_WARMUP = 100
+
+
+def bull_trap_events(df: pd.DataFrame, *, res_lookback: int = BT_RES_LOOKBACK,
+                     fail_bars: int = BT_FAIL_BARS, weak_vol_x: float = BT_WEAK_VOL_X,
+                     div_min: float = BT_DIV_MIN_PTS, min_res_age: int = BT_MIN_RES_AGE,
+                     min_gap: int = BT_MIN_GAP) -> list[dict]:
+    """Every failed breakout in `df`, each graded for the two bull-trap tells.
+
+    A FAILED BREAKOUT at breakout bar b and trap bar t:
+      * R = highest high of the `res_lookback` sessions before b (bar `res_bar`);
+      * close[b] > R and close[b-1] <= R  — the first close above resistance;
+      * t = the first bar in b+1 … b+fail_bars that closes back below R.
+    The event is dated t: the close at which the trap is known.
+
+    Graded on:
+      * weak_vol   — volume[b] < weak_vol_x × mean(volume[b-20 : b]);
+      * divergence — price made a higher high but RSI(14) did not: RSI at the
+        highest high of b … t is ≥ div_min points below RSI at res_bar, and
+        res_bar is at least `min_res_age` sessions before b and at least
+        BT_RSI_WARMUP bars into the frame (RSI seed has decayed).
+    `full` (a BULL TRAP) = weak_vol AND divergence. Spacing (on t): a full trap
+    must be `min_gap` sessions after the previous FULL trap; a plain failed
+    breakout must be `min_gap` after the previous event of either kind. A plain
+    failed breakout never suppresses a full trap (amended before the run,
+    2026-10-23). Uses only bars up to t — no look-ahead.
+    """
+    if df is None or len(df) < res_lookback + 20:
+        return []
+    h = df["high"].to_numpy(float)
+    c = df["close"].to_numpy(float)
+    v = df["volume"].to_numpy(float) if "volume" in df else np.zeros(len(df))
+    rsi = _rsi_series(df["close"].astype(float), 14).to_numpy()
+    n = len(df)
+    out, last_any, last_full = [], -10**9, -10**9
+    b = max(res_lookback, 20) + 1
+    while b < n:
+        win = h[b - res_lookback:b]
+        R = float(win.max())
+        res_bar = b - res_lookback + int(len(win) - 1 - np.argmax(win[::-1]))
+        if not (c[b] > R and c[b - 1] <= R):
+            b += 1
+            continue
+        t = next((k for k in range(b + 1, min(b + fail_bars, n - 1) + 1) if c[k] < R), None)
+        if t is None:
+            b += 1
+            continue
+        vol20 = float(v[b - 20:b].mean())
+        vol_x = float(v[b] / vol20) if vol20 > 0 else None
+        peak = b + int(np.argmax(h[b:t + 1]))
+        r_new, r_old = rsi[peak], rsi[res_bar]
+        div_pts = (float(r_old - r_new) if np.isfinite(r_new) and np.isfinite(r_old)
+                   else None)
+        weak = vol_x is not None and vol_x < weak_vol_x
+        div = (div_pts is not None and div_pts >= div_min and b - res_bar >= min_res_age
+               and res_bar >= BT_RSI_WARMUP)
+        full = bool(weak and div)
+        if t - (last_full if full else last_any) < min_gap:
+            b = t + 1
+            continue
+        out.append({"breakout_bar": b, "trap_bar": t, "res_bar": res_bar, "peak_bar": peak,
+                    "level": round(R, 2), "peak_high": round(float(h[peak]), 2),
+                    "vol_x": None if vol_x is None else round(vol_x, 2),
+                    "rsi_old": None if not np.isfinite(r_old) else round(float(r_old), 1),
+                    "rsi_new": None if not np.isfinite(r_new) else round(float(r_new), 1),
+                    "div_pts": None if div_pts is None else round(div_pts, 1),
+                    "weak_vol": bool(weak), "divergence": bool(div),
+                    "full": full})
+        last_any = t
+        if full:
+            last_full = t
+        b = t + 1
+    return out
+
+
+def scan_bull_trap(df: pd.DataFrame, max_bars_ago: int = 3) -> dict | None:
+    """Bull Trap (B-182, Risk lane): a breakout above 20-session resistance that
+    closed back below within 3 sessions, on below-average breakout volume, with
+    a bearish RSI divergence at the new high. Fires only on a FULL trap whose
+    trap bar is within `max_bars_ago` and whose level is still not reclaimed.
+
+    Registered under Risk, so a NEGATIVE forward edge is the desired direction —
+    a name to avoid or exit, not a short.
+    """
+    d = df.dropna(subset=["close"])
+    evs = [e for e in bull_trap_events(d) if e["full"]]
+    if not evs:
+        return None
+    ev = evs[-1]
+    n = len(d)
+    bars_ago = n - 1 - ev["trap_bar"]
+    last = float(d["close"].iloc[-1])
+    if bars_ago > max_bars_ago or last >= ev["level"]:
+        return None
+    invalidation = round(ev["peak_high"] * 1.005, 2)
+    depth = (ev["level"] - last) / ev["level"] * 100
+    base = (40.0 + min(ev["div_pts"], 15.0) + 15.0 * max(0.0, 1.0 - ev["vol_x"])
+            + (10.0 if bars_ago <= 1 else 0.0) + min(depth * 3.0, 15.0))
+    dates = d.index if not isinstance(d.index, pd.RangeIndex) else None
+    when = (lambda i: str(pd.Timestamp(dates[i]).date())) if dates is not None else (lambda i: f"bar {i}")
+    reasons = [
+        f"Broke above 20-session resistance ₹{ev['level']:.2f} on {when(ev['breakout_bar'])} "
+        f"and closed back below it {ev['trap_bar'] - ev['breakout_bar']} session(s) later",
+        f"Breakout volume only {ev['vol_x']:.2f}× its 20-session average — no real demand",
+        f"Bearish RSI divergence: price made a higher high (₹{ev['peak_high']:.2f}) but "
+        f"RSI {ev['rsi_new']:.0f} vs {ev['rsi_old']:.0f} at the prior high",
+        f"Invalidated on a close above ₹{invalidation:.2f}",
+        "⚠ Risk flag, not a short signal — B-182: too few traps to measure (55); "
+        "plain failed breakouts showed no negative edge",
+    ]
+    return {
+        "pattern_type": "Bull Trap",
+        "tags": ["Bull trap", f"₹{ev['level']:.0f}", f"vol {ev['vol_x']:.1f}×",
+                 f"RSI −{ev['div_pts']:.0f}", f"{bars_ago}d ago"],
+        "reasons": reasons,
+        "score_base": round(min(100.0, base), 1),
+        "rs_raw": _rs_raw(d),
+        "entry": round(last, 2),
+        "stop": invalidation,
+        "target": None,
+        "vol_x50d": ev["vol_x"],
+    }
+
+
+# ── B-203 · Failed Breakdown — the two-candle sell-side sweep ("SL candle") ──
+# The mirror of B-182's bull trap. One candle CLOSES below support (the stop
+# run), and a later candle closes back above it. `detect_liquidity_sweep` only
+# sees the one-candle form (wick below a pool, close back above in the same
+# bar), so this two-candle reclaim was invisible to the desk. Every threshold
+# is a named prior fixed in the B-203 pre-registration
+# (trading-wiki analyses/Failed-Breakdown-Sweep.md) before any forward return.
+FB_SUP_LOOKBACK = 20     # support = lowest low of the prior 20 sessions
+FB_RECLAIM_BARS = 3      # close back above it within 3 sessions of the break
+FB_POOL_TOL_PCT = 0.75   # a pool: >= 2 lows within 0.75% of support …
+FB_POOL_MIN_TOUCHES = 2
+FB_POOL_SPACING = 3      # … at least 3 sessions apart
+FB_WEAK_VOL_X = 1.0      # break-bar volume below its prior 20-session mean
+FB_DIV_MIN_PTS = 3.0     # RSI(14) at the new low >= 3 pts ABOVE RSI at the old low
+FB_MIN_SUP_AGE = 5
+FB_MIN_GAP = 10          # at most one event per 10 sessions (per kind, as B-182)
+
+
+def failed_breakdown_events(df: pd.DataFrame, *, sup_lookback: int = FB_SUP_LOOKBACK,
+                            reclaim_bars: int = FB_RECLAIM_BARS,
+                            min_gap: int = FB_MIN_GAP) -> list[dict]:
+    """Every two-candle failed breakdown in `df`, graded.
+
+    At break bar b and reclaim bar t:
+      * S = lowest low of the `sup_lookback` sessions before b (bar `sup_bar`);
+      * close[b] < S and close[b-1] >= S — the first close below support;
+      * t = the first bar in b+1 … b+reclaim_bars that closes back ABOVE S.
+    The event is dated t, the close at which the reclaim is known.
+
+    Graded on:
+      * pool       — >= FB_POOL_MIN_TOUCHES lows of that window within
+                     FB_POOL_TOL_PCT of S, >= FB_POOL_SPACING sessions apart
+                     (resting stops, as `detect_liquidity_pools` means it);
+      * weak_vol   — volume[b] < FB_WEAK_VOL_X x mean(volume[b-20 : b]);
+      * divergence — RSI(14) at the lowest low of b … t is >= FB_DIV_MIN_PTS
+                     above RSI at sup_bar, sup_bar >= FB_MIN_SUP_AGE before b and
+                     past BT_RSI_WARMUP bars into the frame.
+    Spacing as amended for B-182: a pool event needs `min_gap` after the
+    previous pool event, any other after the previous event of either kind.
+    Uses only bars up to t — no look-ahead.
+    """
+    if df is None or len(df) < sup_lookback + 20:
+        return []
+    lo_ = df["low"].to_numpy(float)
+    c = df["close"].to_numpy(float)
+    v = df["volume"].to_numpy(float) if "volume" in df else np.zeros(len(df))
+    rsi = _rsi_series(df["close"].astype(float), 14).to_numpy()
+    n = len(df)
+    out, last_any, last_pool = [], -10**9, -10**9
+    b = max(sup_lookback, 20) + 1
+    while b < n:
+        win = lo_[b - sup_lookback:b]
+        S = float(win.min())
+        sup_bar = b - sup_lookback + int(len(win) - 1 - np.argmin(win[::-1]))
+        if not (c[b] < S and c[b - 1] >= S):
+            b += 1
+            continue
+        t = next((k for k in range(b + 1, min(b + reclaim_bars, n - 1) + 1) if c[k] > S), None)
+        if t is None:
+            b += 1
+            continue
+        near = np.flatnonzero(np.abs(win - S) / S * 100 <= FB_POOL_TOL_PCT)
+        touches, last_k = 0, -10**9
+        for k in near:
+            if k - last_k >= FB_POOL_SPACING:
+                touches += 1
+                last_k = k
+        pool = touches >= FB_POOL_MIN_TOUCHES
+        if t - (last_pool if pool else last_any) < min_gap:
+            b = t + 1
+            continue
+        vol20 = float(v[b - 20:b].mean())
+        vol_x = float(v[b] / vol20) if vol20 > 0 else None
+        trough = b + int(np.argmin(lo_[b:t + 1]))
+        r_new, r_old = rsi[trough], rsi[sup_bar]
+        div_pts = (float(r_new - r_old) if np.isfinite(r_new) and np.isfinite(r_old) else None)
+        div = (div_pts is not None and div_pts >= FB_DIV_MIN_PTS
+               and b - sup_bar >= FB_MIN_SUP_AGE and sup_bar >= BT_RSI_WARMUP)
+        out.append({"break_bar": b, "reclaim_bar": t, "sup_bar": sup_bar, "trough_bar": trough,
+                    "level": round(S, 2), "trough_low": round(float(lo_[trough]), 2),
+                    "touches": int(touches), "pool": bool(pool),
+                    "vol_x": None if vol_x is None else round(vol_x, 2),
+                    "weak_vol": bool(vol_x is not None and vol_x < FB_WEAK_VOL_X),
+                    "div_pts": None if div_pts is None else round(div_pts, 1),
+                    "divergence": bool(div)})
+        last_any = t
+        if pool:
+            last_pool = t
+        b = t + 1
+    return out
+
+
+def scan_failed_breakdown(df: pd.DataFrame, max_bars_ago: int = 3) -> dict | None:
+    """Failed Breakdown (B-203): a close below 20-session support reclaimed
+    within 3 sessions — the two-candle stop run. Fires on the latest event while
+    fresh (reclaim within `max_bars_ago`) and still above the level. Plan:
+    entry = last close, stop just under the sweep low, target 2R — a named
+    prior, unmeasured as a plan. Excluded from the Opportunity ranking until
+    B-203 measures the signal."""
+    d = df.dropna(subset=["close"])
+    evs = failed_breakdown_events(d)
+    if not evs:
+        return None
+    ev = evs[-1]
+    n = len(d)
+    bars_ago = n - 1 - ev["reclaim_bar"]
+    last = float(d["close"].iloc[-1])
+    if bars_ago > max_bars_ago or last <= ev["level"]:
+        return None
+    stop = round(ev["trough_low"] * 0.995, 2)
+    if not stop < last:
+        return None
+    target = round(last + 2.0 * (last - stop), 2)
+    base = (40.0 + (20.0 if ev["pool"] else 0.0) + (10.0 if ev["weak_vol"] else 0.0)
+            + (10.0 if ev["divergence"] else 0.0) + (10.0 if bars_ago <= 1 else 0.0))
+    dates = d.index if not isinstance(d.index, pd.RangeIndex) else None
+    when = (lambda i: str(pd.Timestamp(dates[i]).date())) if dates is not None else (lambda i: f"bar {i}")
+    reasons = [
+        f"Closed below 20-session support ₹{ev['level']:.2f} on {when(ev['break_bar'])} and "
+        f"closed back above it {ev['reclaim_bar'] - ev['break_bar']} session(s) later",
+        (f"Support was a {ev['touches']}-touch pool of equal lows — resting stops were run"
+         if ev["pool"] else "Support was a single low, not a pool of equal lows"),
+        (f"Break-bar volume {ev['vol_x']:.2f}× average — no follow-through selling"
+         if ev["weak_vol"] else f"Break-bar volume {ev['vol_x']}× average"),
+        (f"Bullish RSI divergence: +{ev['div_pts']:.0f} pts at the new low"
+         if ev["divergence"] else "No RSI divergence at the new low"),
+        f"Stop under the sweep low ₹{stop:.2f}; target 2R ₹{target:.2f} (a prior, unmeasured)",
+        "⚠ B-203 measured this NULL (+0.17% @20d, p 0.32); screens only, never votes",
+    ]
+    return {
+        "pattern_type": "Failed Breakdown (2-bar sweep)",
+        "tags": ["Stop run", f"₹{ev['level']:.0f}", "pool" if ev["pool"] else "single low",
+                 f"{bars_ago}d ago"],
+        "reasons": reasons,
+        "score_base": round(min(100.0, base), 1),
+        "rs_raw": _rs_raw(d),
+        "entry": round(last, 2), "stop": stop, "target": target,
+        "vol_x50d": ev["vol_x"],
     }
 
 
@@ -5206,7 +5485,9 @@ def scan_mean_reversion(df: pd.DataFrame,
     score = stretch_score + rsi_score + down_score + slope_bonus
 
     entry = last
-    stop = round(float(low.iloc[-1]) * 0.995, 2)     # below session low
+    # B-183g: session_low×0.995 had 79% noise_stop_share; B-8 measured 2-ATR costs nothing
+    atr = float(_atr_series(df, 14).iloc[-1])
+    stop = round(entry - 2.0 * atr, 2)
     risk = entry - stop
     if risk <= 0:
         return None
@@ -5630,11 +5911,11 @@ def scan_rsi_divergence_bull(df: pd.DataFrame, pivot_len: int = 3,
 
     # ── Trade plan: CMP / SL / TGT ───────────────────────────────────────────
     cmp = round(float(close.iloc[-1]), 2)
+    # B-183f: fib_618 - 0.3*ATR sits 38.2% ABOVE price2 (inverted) — always use pivot low.
+    stop = round(price2 - 0.5 * atr, 2)
     if has_fib:
-        stop = round(fib_618 - 0.3 * atr, 2)
         target = round(fib_0, 2)
     else:
-        stop = round(price2 - 0.5 * atr, 2)
         risk = cmp - stop
         target = round(cmp + 2.0 * risk, 2) if risk > 0 else None
 
@@ -9684,6 +9965,40 @@ SCANNERS: dict[str, dict] = {
             "SIGNAL as measured and the STOP as a known defect."
         ),
         "category": "Entry",
+    },
+    "Failed Breakdown (2-bar sweep)": {
+        "fn": scan_failed_breakdown,
+        "description": (
+            "Failed breakdown (B-203) — the two-candle stop run: a close below "
+            "20-session support, reclaimed by a close back above it within 3 "
+            "sessions. The one-candle form (wick below an equal-lows pool, close "
+            "back above in the same bar) is Liquidity Sweep; this catches the "
+            "version where the stop candle CLOSES below. Card grades the support "
+            "(equal-lows pool or a single low), break-bar volume and RSI "
+            "divergence; plan = stop under the sweep low, target 2R (a prior). "
+            "Screens only — excluded from the Opportunity ranking until B-203 "
+            "measures it. MEASURED (B-203, pre-registered): NULL -- all two-candle "
+            "failed breakdowns +0.17% @20d (p 0.32, 3,674 events), equal-lows pool "
+            "+0.46% (p 0.15, 1,468), neither window-stable; the one-candle Liquidity "
+            "Sweep on the same panel read +0.60% @20d / +2.43% @60d. Screens only."
+        ),
+        "category": "Entry",
+    },
+    "Bull Trap": {
+        "fn": scan_bull_trap,
+        "description": (
+            "Bull trap (B-182) — a close above 20-session resistance that fails: "
+            "price closes back below within 3 sessions, the breakout bar's volume "
+            "was below its 20-session average, and RSI(14) at the new high is at "
+            "least 3 points under RSI at the prior high (bearish divergence). "
+            "Risk flag rather than a short signal: a negative forward edge is the "
+            "desired direction. Card shows CMP and an invalidation above the trap "
+            "high; target=None. MEASURED (B-182, pre-registered): TOO FEW to read — 55 full "
+            "traps on 49 names, 20-session edge +0.03% (p 0.98); plain failed "
+            "breakouts (3,563 events) +0.11% (p 0.47), so the base pattern does not "
+            "warn either. Display only; re-run when the panel grows."
+        ),
+        "category": "Risk",
     },
     "Liquidity Sweep Bear": {
         "fn": scan_liquidity_sweep_bear,

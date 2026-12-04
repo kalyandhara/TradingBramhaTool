@@ -1,6 +1,142 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-11-29] probe | Pre-open phase 0: deals history found, filings back to 2021
+- `historicalOR/bulk-block-short-deals` gives date-ranged bulk and block deals (70 and 11 on 27-Nov), so T1b is enabled. `/api/historical/bulk-deals` returns HTML.
+- The announcements stream answers for 2024-01 and 2021-03, so the §8 backfill is feasible.
+- The pre-open snapshot was still the 09:08 one at 10:18 IST. Evening persistence will be checked by the first scheduled run. See [[analyses/Pre-Open-Gap-Reasons-Assessment]] (Outcome).
+
+## [2026-11-29] assessment | Pre-Open Gap Reasons: card + ontology impact nodes (not built)
+- [[analyses/Pre-Open-Gap-Reasons-Assessment]] is an end-to-end study for a "Pre-Open Gaps" card whose Reason column feeds ontology impact nodes. It answers the user's reference card and revives the parked plan (2026-10-22).
+- **Live probe, 30-Nov-2026 09:58 IST:** NSE pre-open `FO` (218 rows) and `ALL` (2,348 rows) are free and still served the 09:08 snapshot. `ALL` has no marketCap.
+  - Of 324 \|gap\| ≥ 2% names, only 16 (5%) had a material filing in the window from 27-Nov 15:30 to 30-Nov 09:08 IST. Among liquid names (auction ≥ ₹1 Cr) the share was 3 of 14 (21%). This is one session, not a rate.
+  - TECHM (−49.8%, bonus 1:1) and INTERARCH (−79.7%, split 10→2) were ex-date artefacts, so a corporate-action adjustment is mandatory.
+- **Design:**
+  - Reason tiers T0 (mechanical), T1 (filed), T1b (deal), T2 (sector cluster), T3 (inferred cue), each labelled on the card. The LLM may only rephrase a T0/T1 row and never originates a reason. "No reason on record" is an explicit state.
+  - A closed-vocabulary `impact_graph`: driver, event, symbol, sector and theme nodes, with de-duplication by source key and by (IST date, driver).
+  - Placement: Home → What moved today.
+  - A 07:00 ET daily capture job, which is DST-proof and avoids the parked plan's IST/local time mix-up.
+  - The filings window must use the IST date.
+  - New DBs need a `retention.RULES` class (b) entry, because a missed auction is unrecoverable.
+- **Measurement:** whether filed gaps hold better than unexplained ones can be backfilled from bhavcopy OPEN plus the dated filings stream.
+- Awaiting user approval and answers to 6 open questions. No code was written and nothing was committed.
+
+## [2026-11-29] remove | multibagger_candidates.py and promoter_profit_surprise.py deleted
+- Both were screener.in-cookie-gated CLI scripts whose only desk entry point was the Other Screeners page, removed earlier today. Nothing imported them and no scheduler job ran them.
+- `test_out_paths.py` no longer checks them. Comments in `sector_rotation.py`, `value_screen.py` and `multibagger_cardinality.py` updated; `multibagger_cardinality` and `value_screen` still stand on their own.
+- `multibagger_candidates` was never measured (B-73p0) and still is not. The nearest free, cookie-less equivalent is `value_screen`, whose `Thresholds` defaults start from the same ROCE>15 / OPM>10 / D/E<1 bounds. Earlier entries that cite either script are history and stay as written.
+
+## [2026-11-29] remove | Other Screeners page removed from the desk
+- Dropped from the Screening nav, `PAGE_BLURBS` and the `desk_pages.PAGES` registry; `tools/desk_pages/other_screeners.py` deleted (nothing imported from it).
+- Sector Map hints that sent users there now point to **🛰 Rebuild from NSE filings**. The legacy Regenerate button still re-runs on any `screener_export_*.csv` already on disk, but nothing writes new ones.
+- Kept: `screener_scraper`, `nse_shareholding_fetch`, `screener_pipeline`, `sector_rotation(_trail)` and `browser_cookie_helper` — other pages, jobs and tests still use them. `multibagger_candidates.py` and `promoter_profit_surprise.py` stay on disk as CLI scripts, but the desk no longer imports them (their dead imports in `dashboard_app.py` were dropped). Earlier entries that mention the page are history and stay as written.
+
+## [2026-11-19] study | B-183i/h Liquidity Sweep (BEATS) + Support Breakdown (BELOW) — scanner stops widened
+- **Liquidity Sweep** (B-183i): `wick_low − 1.5×ATR` on fresh panel (3757 trades, 186 symbols): `mean_d = +0.126R` (p 0.0008, 2/3 thirds positive). `noise_stop_share = 30.0%` (was 64.9%). AT BASELINE geometry (`mean_exp_r = −0.018R`). BEATS — the edge was real, the tight stop destroyed it. `plan_odds_labels.py` updated (−0.09 → +0.13).
+- **Support Breakdown** (B-183h): `bk_level + ATR` on fresh panel (10245 trades, 187 symbols): `mean_d = −0.082R` (p 7.1e-7, all thirds negative). `noise_stop_share = 24.8%` (was 80.7%). `mean_exp_r = −0.101R` — geometry still negative after widening; signal quality is the primary driver. BELOW confirmed. `plan_odds_labels.py` updated (−0.33 → −0.08).
+
+## [2026-11-19] study | B-183g Mean Reversion (Connors RSI2) — wider stop AT BASELINE; scanner fixed
+- Fresh panel (nifty500[300:500], 178 trades, 111 symbols): `mean_d = +0.056R` (p 0.44, thirds [+0.135, +0.148, −0.035] sign-unstable). `noise_stop_share = 0.6%` (was 79.1%). `mean_exp_r = −0.015R` (near-zero). The −0.406R BELOW in B-183c was entirely the tight-stop distortion. Scanner stop fixed in `scanner_templates.py` to `entry − 2×ATR`. `plan_odds_labels.py` updated (−0.41 → AT BASELINE).
+
+## [2026-11-19] study | B-183f RSI Divergence Bull — corrected stop AT BASELINE; scanner fixed
+- Fresh panel (nifty500[300:500], 591 trades, 175 symbols): `mean_d = +0.005R` (p 0.89, sign-unstable thirds). `noise_stop_share = 4.3%`. `realised_target_rate = 51.0%` ≈ baseline. The −0.22R BELOW in B-183c was entirely the inverted `fib_618 − 0.3×ATR` stop. Scanner fixed in `scanner_templates.py` to always use `price2 − 0.5×ATR`.
+
+## [2026-11-19] audit | B-183e — Support Breakdown (stop geometry) + Inverted F&P (inverted signal)
+- **Support Breakdown**: `noise_stop_share = 80.7%`. Stop = `bk_level × 1.005` sits just above the retest trigger; routine bounces stop the short. `mean_exp_r = −0.308R` — even a random short with this plan geometry loses. Per-symbol `mean_d = −0.325R` (BELOW); per-trade `mean_r = −0.018R` (nearly zero; high-frequency symbols mask the problem). PRIMARY: stop geometry.
+- **Inverted Flag & Pole**: `noise_stop_share = 90.6%`; `mean_r = −0.455R` vs `mean_exp_r = −0.173R`. B-92 already measured INVERTED signal (+1.33% above baseline after breakdown). Tight stop compounds it. PRIMARY: inverted signal; no geometry fix applicable.
+
+## [2026-11-19] audit | B-183d — Liquidity Sweep (stop geometry) + VWAP MR (signal quality)
+- **Liquidity Sweep**: `mean_exp_r = +0.636R` — plan architecture (2R fallback target) is sound in expectation, but `wick_low × 0.995` stop destroys it (`noise_stop_share 64.9%`, actual −0.506R). B-41p already pre-registered and confirmed this; no new pre-registration needed.
+- **VWAP Mean Reversion**: `mean_exp_r = −0.132R` (R:R < 1 by construction; stop = excursion dist ≈ target dist). Stop geometry is correct; `mean_d = −0.156R` excess is signal quality — B-40m measured the signal NULL. No geometry fix available.
+
+## [2026-11-19] audit | B-183b Mean Reversion (Connors RSI2) — stop inside noise; B-183g filed
+- `noise_stop_share = 79.1%` (B-183c bootstrap): stop = `session_low × 0.995` is inside the noise band for 79% of trades. B-8 independently measured 68.1% actual stop-out on the same formula. `mean_d = −0.406R`; `realised_target_rate = 14.1%` vs `mean_p_target = 18.2%` — stop fires before target is reached. Fix candidate: `entry − 2×ATR` (B-8: cost nothing measurable). Filed B-183g to pre-register and re-run.
+
+## [2026-11-19] audit | B-183a RSI Divergence Bull — stop formula inverted; B-183f filed
+- Stop `fib_618 − 0.3×ATR` places the stop 38.2% above the second pivot low (the entry). Valid plans only form when price has already bounced past fib_618 — a late, spent entry. The fallback formula `price2 − 0.5×ATR` is correct. Filed B-183f to pre-register and re-run on a fresh panel.
+
+## [2026-11-03] study | B-183c heavy-tail-robust plan odds — gate passed, card lines live
+- [[analyses/Plan-Odds-Baseline-Robust]]: per-trade d clipped at ±3R, placebo gate with no p escape. Gate +0.0013R (p 0.89), main placebo −0.0045R (p 0.63). 8 BEATS, 8 AT, 6 BELOW, 1 THIN; none within placebo noise. Rounding Bottom fell to AT; four new BELOWs. The 14 BEATS/BELOW scanners get a card line by the pre-registered rule (`plan_odds_labels.py`), worded as about the levels, not the signal. Follow-ups B-183d/e.
+
+## [2026-11-03] study | B-183 plan-odds baseline (amended) — 8 BEATS, 2 BELOW, caveats
+- [[analyses/Plan-Odds-Baseline-Measured]]: gate on nifty500[300:500] passed on p only (mean +0.31R, heavy tail); main placebo +0.04R (p 0.0006). Robust BEATS: Flag & Pole, Rounding Bottom, Bullish CHoCH, %R Bottoming; BELOW: RSI Divergence Bull, Connors RSI2. Filed B-183a/b/c. Target-first odds well calibrated (31.0% vs 30.6–30.9%).
+
+## [2026-11-03] study | B-203 Failed Breakdown — NULL; the one-candle wick carries the sweep edge
+- [[analyses/Failed-Breakdown-Sweep]] run as pre-registered: ALL +0.17% @20d (p 0.32), POOL +0.46% (p 0.15), neither window-stable. Same-panel one-candle Liquidity Sweep +0.60% @20d / +2.43% @60d (p 0.003). Scanner stays screen-only; overlay kept as context.
+
+## [2026-11-03] pre-reg | B-203 Failed Breakdown (two-candle stop run)
+- [[analyses/Failed-Breakdown-Sweep]] pre-registered before any forward return: close below 20-session support, reclaimed within 3 sessions; arms ALL and POOL (equal lows); EDGE rule fixed; screen-only until measured. Prior NULL for ALL.
+
+## [2026-11-03] build | Recommendation audit A3 — three sources, equal-weight baseline, proposals
+- [[analyses/Recommendation-Audit-Roadmap]]: shortlist vs equal-weight NIFTY 500 +0.10% (t 1.85), raw scanner hits +0.17% (t 1.81) — even with the average stock; Hidden Treasures not matured. Two rank-band proposals pending owner review.
+
+## [2026-11-03] study | B-183 plan-odds baseline — PLACEBO FAILED, no verdict
+- [[analyses/Plan-Odds-Baseline-Pre-Registration]]: placebo 62,817 trades / 286 names, mean d −0.092R (p 4e-17) — baseline over-expects (+0.065 vs −0.029R; p_target 35.2% vs 30.6% realised). Exploratory diagnosis on the placebo only: trailing drift is the cause; drift removed → d +0.009 (p 0.54). No scanner verdict written. Engine shipped (Watchlist no-edge odds) is affected — see the result page.
+
+## [2026-10-30] probe | B-112 filing PDFs — text is there, a regex is not enough
+- [[analyses/Filing-PDF-Data-Probe]]: 120 PDFs, bars committed before the run. Text layer 100%, recovery 82%, hand precision 50% vs 80% bar → extractor not built; filed B-201 (anchored extractor). v1 exposed a live `amount_from` bug (`rs` inside "orders," read as `₹,`), fixed in `nse_filings_feed`.
+
+## [2026-10-30] build | B-198 — 200-DMA break and bulk/block-deal alerts on my names
+- [[analyses/Open-Backlog#B-198]]: `tools/dma_watch.py` (new daily job `dma_watch`, 08:00 ET) emails a close crossing below the 200-SMA on held / watchlist / latest-pick names, once per cross; `filings_watch` now also emails NSE bulk/block deals on those names, and marks same-client buy+sell pairs as likely intraday turnover. State alerts, not signals; nothing measured. First live run: 8 of 30 names already below, 0 new crosses; 2 PASHUPATI deals (HRTI round trip).
+
+## [2026-10-27] ingest | Flagium AI — structural risk attribution (MAZDOCK)
+- [[sources/Web-Flagium-Structural-Risk-Attribution]]: flag objects with lifecycle, QoQ score waterfall, six pillars with peer percentiles, cash/accrual forensics; nothing measured, four self-contradictions (incl. a wrong-sign inventory flag). Filed B-191..B-193.
+
+## [2026-10-27] study | B-186d sweep card, full window — ORDINARY on both panels
+- [[analyses/Sweep-Full-Window-Pre-Registration]] (`48560ea`) → [[analyses/Sweep-Full-Window-Result]]: fresh +0.34% p 0.35, main +0.48% p 0.10. Card now full-history live and in replay; badge updated; `confirmed` null by ruling.
+
+## [2026-10-27] study | B-186a sweep reconciliation — the 260-bar window is the cause
+- [[analyses/Sweep-Reconciliation-Result]]: S1 reproduces B-41m (+0.54% net); S6 (260-bar window) −0.78 pp turns +0.48% into −0.31%. B-41m stands; filed B-186d.
+
+## [2026-10-27] pre-reg | B-186a sweep reconciliation (B-41m vs the chart tour)
+- [[analyses/Sweep-Reconciliation-Pre-Registration]] committed before any code or run (`d05b294`): six-step ladder, one change per step, largest fall in mean20 names the cause; diagnosis only.
+
+## [2026-10-26] ingest | eVector Event Explorer (#explore) — cascading sector-impact graph
+- Source: https://evector.io/#explore (public, logged out); summary in [[sources/Web-eVector-Event-Vector-Markets]] § Event Explorer
+- Key insight: the cascade is a flat parent-pointer node list (event → sector → industry → stocks) with measured/hypothesis/second-order edges and expected-vs-actual direction per node; ports to NSE on top of event_study.py. Filed B-190.
+
+## [2026-10-26] study | B-186 tour base rates — gaps up, AB=CD, ATR carry; 15 of 20 ordinary
+- [[analyses/Chart-Tour-Base-Rates-Result]] as pre-registered + confirmatory panel nifty500[300:500]: confirmed EDGE gap_up, abcd, atr_expansion; INVERTED breakdown55; below_sma200 unconfirmed (flagged on the card). Badges live on the Chart Tool TOUR panel.
+
+## [2026-10-26] pre-reg | B-186 chart tour base rates
+- [[analyses/Chart-Tour-Base-Rates-Pre-Registration]] before any real run: 17 detectors, point-in-time events, excess vs ordinary day, Holm across all, EDGE/INVERTED/ORDINARY/TOO_FEW. Tour engine, /api/tour and the side panel built and browser-verified (badges read 'Not measured' until the run).
+
+## [2026-10-26] ingest | eVector — full REA pass (stack, endpoints, data model, detector thresholds)
+- [[sources/Web-eVector-Event-Vector-Markets]] updated from a REA pass over a local CDP endpoint: Next.js RSC (data in HTML), public endpoint shapes (bars, consensus with hidden-until-threshold crowd), event-node model with excess + z measurement, momentum record with previousState/stateDuration/reasonCode, and the exact chart-tour detector rules + action protocol. REA capture_browser_scenario fails here (provider closing); passive tools work.
+
+## [2026-10-26] ingest | eVector (evector.io) — event map, momentum lifecycle, chart tour
+- [[sources/Web-eVector-Event-Vector-Markets]] read from public pages + the public JS bundle (UI strings and client-side detector logic; REA needs a CDP endpoint this session lacks). Filed B-185…B-189: lifecycle state (measure first), chart tour narration with measured base rates, context ladder + 'stock or market?', event markers on the chart, graded calls.
+
+## [2026-10-26] study | B-184 policy event study — Budget re-sorts sectors, MPC days ordinary
+- [[analyses/Policy-Event-Study-Result]] run as pre-registered: PROMOTE budget dispersion 1.65× (Holm p 0.0008, both halves); budget |NIFTY| 1.35× p 0.10 (not established); MPC magnitude and direction CALIBRATION. `patch_sessions` now restores event-day gaps from NSE (5 sessions). rec_audit's 'Yahoo has ~4 days of sector history' note contradicted.
+
+## [2026-10-26] pre-reg | B-184 policy event study (RBI MPC + Union Budget)
+- [[analyses/Policy-Event-Study-Pre-Registration]] pre-registered before any real-data run: `tools/event_study.py` (35 offline tests incl. planted-effect detection), events in `data/events/policy_events.csv` (81 rows, 8 single-source). P1/P2 × MPC/Budget Holm 0.05; S1–S3 MPC directional. Idea from a review of marketontology.com/political.
+
+## [2026-10-25] pre-reg | B-183 no-edge plan-odds baseline
+- [[analyses/Plan-Odds-Baseline-Pre-Registration]] pre-registered before any trade was scored: each plan's realised R vs a block-bootstrap (5-bar blocks, 2,000 replays, 500 pre-entry bars) of the same levels; per-symbol t across symbols, Holm 0.05, ≥ 30 symbols / 100 trades, 2/3 thirds. Placebo gate first. Prior: ≥ 80 % AT BASELINE, none BEATS.
+
+## [2026-10-23] study | B-182 Bull Trap — TOO FEW; failed breakouts do not warn
+- [[analyses/Bull-Trap-Detector]] run as pre-registered: TRAP 55 events / 49 names, +0.03% @20d (p 0.98) — under the 100-event gate. FB_ONLY 3,563 events / 258 names +0.11% (p 0.47). Bull Trap stays a display-only Risk flag + chart overlay.
+
+## [2026-10-23] pre-reg | B-182 Bull Trap detector
+- [[analyses/Bull-Trap-Detector]] pre-registered before any forward return: TRAP = failed breakout (20-session high, back below within 3) + weak breakout volume (< 1.0× 20d) + RSI divergence (≥ 3 pts). WARNS rule fixed; prior NOT ESTABLISHED.
+
+## [2026-10-22] build | Recommendation audit A2 — page, job, monthly report; split screen revises result
+- [[analyses/Recommendation-Audit-Roadmap]]: Recommendation Audit page (Portfolio & Risk) with post-mortem review notes, `rec_audit` scheduler job (registry only), `reports/audit/YYYY-MM.md`. A ≥35% one-session move now reads as an unadjusted split (HEG −62.6% on 09-07): result revised to 509 judged, median excess +1.23% vs NIFTY 500 / −1.33% vs Smallcap 250, week-grouped t 1.60 / 1.16 — still not significant.
+
+## [2026-10-22] study | Recommendation audit A1 backfill — size effect, not significant
+- [[analyses/Recommendation-Audit-Roadmap]] first result (as of 2026-10-21): 558 episodes, 510 matured at 21 sessions. Median excess +1.18% vs NIFTY 500 but −1.36% vs Smallcap 250; grouped by entry week (8 weeks) t=1.57 / 1.12 — not significant. Paper basket −0.17% vs NIFTY 500 −2.73%. 220 failures; top primary tags SETUP_FAILED 50, STOCK_SPECIFIC 47. Agrees with B-32 RISK-OFF (no bullish edge below the 200 SMA). No weight changes proposed.
+
+## [2026-10-22] analysis | Monthly recommendation audit — ground analysis + roadmap
+- [[analyses/Recommendation-Audit-Roadmap]]: daily_opportunities 774 rows / 40 runs (07-31→10-21); 150 weekend duplicates; 472 episodes after 14-day merge, 429 ≥21 sessions old; plan levels on 124 episodes; every run below the 200 SMA. Post-mortem taxonomy MARKET_DRAG / SECTOR_DRAG / SETUP_FAILED / EVENT_GAP / WARNING_IGNORED / CHASED / ILLIQUID / NO_DATA. Nothing built.
+
+## [2026-10-22] analysis | Daily pipeline → morning report gap analysis
+- [[analyses/Daily-Pipeline-Morning-Report-Roadmap]]: Task Scheduler evidence — batch_screener never registered; daily_scanner output (1,171 hits/day) read by nothing; snapshot_refresh 0/7 ok (UnicodeEncodeError on '≥' under cp1252); daily jobs run on weekends. Roadmap R0–R4 with four-step report cards (signal / confirm / where it fails / see it live).
+
+## [2026-10-21] study | B-132r2 harmonic tier second re-run — STAYS WEAK
+- [[analyses/ABCD-Stop-Study]] second re-run of B-129r's promotion check (rule fixed 2026-10-14). R0 PASS (n=109, +1.13%). P: 4 of 5 conditions pass — but condition 3 fails (10d window 1 = 0.0, not > 0; 60d window 2 = −0.94). Rule result: **STAYS WEAK**. Not re-checked on calendar drift alone. Tier unchanged at 0.25.
+
 ## [2026-10-18] spec | B-180 Home rail hover chart
 - [[analyses/Home-Rail-Hover-Chart-Spec]]: hover a rail ticker → floating card (candles, volume, SMA 20/50) from `/api/ohlcv`; rail rows become `components/watch_rail`. Hardening branch merged first (`2ab7e02`).
 - Built same day (`714cedf`..`c14d76d`): `components/watch_rail`, chart-server CORS for `/api/ohlcv` (:8501/:8502 only), symbol allowlist in `rail_rows`. Card width clamps to the viewport on phones.

@@ -17,15 +17,26 @@ import scheduler_core as sched
 import snapshot_registry as snapreg
 import snapshot_store as snapstore
 import ui_jobs
+from desk_pages import job_history
+from cache_paths import CACHE_ROOT
 
 
 def render() -> None:
     st.subheader("Scheduler Hub")
+    tab_jobs, tab_hist = st.tabs(["Jobs", "History"])
+    with tab_jobs:
+        _render_jobs()
+    with tab_hist:
+        job_history.render()
+
+
+def _render_jobs() -> None:
     st.caption(
         "Batch jobs registered as Windows Scheduled Tasks. **Register / Remove / "
         "Run now change persistent OS scheduled tasks.** The Alert Bot runs the live "
-        "SVP / indicator signal engine each interval during market hours and fires on "
-        "pattern-buildup transitions."
+        "SVP / indicator signal engine round the clock, checking each symbol only "
+        "while its market is open, and fires on pattern-buildup transitions. "
+        "Every run is recorded under **History**."
     )
     st.info(
         "Jobs read live bars from the chart server (http://127.0.0.1:5001) and the "
@@ -106,13 +117,13 @@ def render() -> None:
                 if not _delivery or _delivery == ["log"]:
                     st.warning(
                         "Delivery is **dry-run** (log only) — no email/Telegram channel wired "
-                        "yet. Fired alerts go to `tools/cache/alerts/alerts.jsonl`.", icon="⚠️",
+                        f"yet. Fired alerts go to `{CACHE_ROOT / 'alerts' / 'alerts.jsonl'}`.", icon="⚠️",
                     )
                 _watch = _cfg.get("watch", [])
                 if _watch:
                     st.caption("Watchlist: " + " · ".join(f"{w.get('symbol')}·{w.get('tf')}" for w in _watch)
                                + "   |   Rules: " + ", ".join(r.get("id", "?") for r in _cfg.get("rules", [])))
-                _feed = sched.HERE / "cache" / "alerts" / "alerts.jsonl"
+                _feed = CACHE_ROOT / "alerts" / "alerts.jsonl"
                 if _feed.exists():
                     _rows = [r for r in _feed.read_text(encoding="utf-8").splitlines() if r.strip()][-10:]
                     if _rows:

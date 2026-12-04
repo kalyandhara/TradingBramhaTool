@@ -33,6 +33,7 @@ import reversal_calendar as rev_cal
 import scanner_templates as sc
 import harmonic_patterns as hp
 import projection as proj
+from cache_paths import CACHE_ROOT
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,7 +43,13 @@ logging.basicConfig(
 log = logging.getLogger("chart_server")
 
 HERE = Path(__file__).resolve().parent
-app = Flask(__name__, static_folder=str(HERE))
+# static_folder=None on purpose (SBC_Tool-z5u). `static_folder=str(HERE)` made
+# Flask register its built-in /tools/<path:filename> route, which served ANY
+# file in tools/ to the LAN -- trading_bramha.db (Gmail app password, screener
+# session cookie), rec_audit.db, source, configs. Every asset the page needs has
+# an explicit route below (/, manifest, sw.js, icons, /<module>.js, /ind-thumbs).
+# tools/test_chart_server_static.py pins this.
+app = Flask(__name__, static_folder=None)
 sock = Sock(app)
 
 # B-180: the Home rail's hover chart runs in the desk's page and reads candles
@@ -1187,6 +1194,172 @@ def api_order_blocks():
     return jsonify({"symbol": symbol, "order_blocks": out, "retests": retest_out})
 
 
+@app.route("/api/bull_trap")
+def api_bull_trap():
+    """Bull traps (B-182) for the `bulltrap` chart overlay.
+
+    Calls the SAME `scanner_templates.bull_trap_events` the `Bull Trap` risk
+    scanner and `bull_trap_study.py` use, so the chart, the scanner and the
+    measurement cannot disagree. Every failed breakout in the window comes back,
+    graded: `full` (weak volume AND RSI divergence) is a bull trap; the rest are
+    plain failed breakouts, drawn as context. `fired` is the scanner's own
+    freshness gate (trap within 3 bars, level not reclaimed).
+
+    {"events": [...], "fired": bool}. Bar indices are mapped to timestamps.
+    """
+    symbol    = request.args.get("symbol", "").strip().upper()
+    timeframe = request.args.get("timeframe", "1d")
+    bars_n    = min(int(request.args.get("bars", 300)), 3000)
+    if not symbol:
+        return jsonify({"error": "symbol required"}), 400
+    symbol = sym_dir.resolve_symbol(symbol)
+    source = ds.detect_source(symbol)
+    bars   = source.get_ohlcv(symbol, timeframe, bars_n)
+    df = _bars_to_df(bars)
+    if df is None or len(df) < sc.BT_RES_LOOKBACK + 20:
+        return jsonify({"symbol": symbol, "events": [], "fired": False})
+
+    def _t(idx):
+        return int(bars[idx]["time"]) if idx is not None and 0 <= idx < len(bars) else None
+
+    events = []
+    for e in sc.bull_trap_events(df):
+        events.append({
+            "level": e["level"], "peak_high": e["peak_high"],
+            "res_time": _t(e["res_bar"]), "breakout_time": _t(e["breakout_bar"]),
+            "trap_time": _t(e["trap_bar"]), "peak_time": _t(e["peak_bar"]),
+            "vol_x": e["vol_x"], "div_pts": e["div_pts"],
+            "rsi_old": e["rsi_old"], "rsi_new": e["rsi_new"],
+            "weak_vol": e["weak_vol"], "divergence": e["divergence"], "full": e["full"],
+        })
+    try:
+        fired = sc.scan_bull_trap(df) is not None
+    except Exception:
+        fired = False
+    return jsonify({"symbol": symbol, "events": events, "fired": fired})
+
+
+#: B-186: the tour's measured base rates, written by tour_base_rates.py. Re-read
+#: when its mtime changes, so a refresh needs no server restart.
+TOUR_RATES_PATH = CACHE_ROOT / "tour_base_rates.json"
+_tour_rates_cache: dict = {"mtime": None, "path": None, "data": None}
+
+
+def _tour_rates() -> dict | None:
+    p = Path(TOUR_RATES_PATH)
+    try:
+        mt = p.stat().st_mtime
+    except OSError:
+        return None
+    if _tour_rates_cache["path"] == str(p) and _tour_rates_cache["mtime"] == mt:
+        return _tour_rates_cache["data"]
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data = data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        data = None                       # a corrupt file reads as "not measured"
+    _tour_rates_cache.update(mtime=mt, path=str(p), data=data)
+    return data
+
+
+def _jsonable(o):
+    """numpy scalars inside finding facts -> plain Python for jsonify."""
+    import numpy as np
+    if isinstance(o, dict):
+        return {k: _jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_jsonable(v) for v in o]
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, np.floating):
+        return None if not np.isfinite(o) else float(o)
+    if isinstance(o, float) and (o != o or o in (float("inf"), float("-inf"))):
+        return None
+    if isinstance(o, np.bool_):
+        return bool(o)
+    return o
+
+
+@app.route("/api/tour")
+def api_tour():
+    """"Tour this chart" (B-186): Now, Stock-or-market?, then up to eight
+    findings, each with chart actions, a Watch line and its measured base-rate
+    badge. Daily only — the base rates are measured on daily bars. All logic is
+    in chart_tour.build_tour; this route only gathers bars and the rates file."""
+    import pandas as pd
+    import chart_tour as ct
+    symbol    = request.args.get("symbol", "").strip().upper()
+    timeframe = request.args.get("timeframe", "1d")
+    if not symbol:
+        return jsonify({"error": "symbol required"}), 400
+    if timeframe != "1d":
+        return jsonify({"symbol": symbol, "asOf": None, "steps": [], "base_rates_asOf": None,
+                        "notes": ["The tour is daily-only: its base rates are measured on daily bars."]})
+    symbol = sym_dir.resolve_symbol(symbol)
+
+    def _daily(sym: str):
+        try:
+            return _bars_to_df(ds.detect_source(sym).get_ohlcv(sym, "1d", 400))
+        except Exception:
+            return None
+
+    df = _daily(symbol)
+    if df is None or df.empty:
+        return jsonify({"symbol": symbol, "asOf": None, "steps": [], "base_rates_asOf": None,
+                        "notes": ["No daily price history for this symbol."]})
+    market_df = _daily("^NSEI")
+    sector_df = sector_label = sector_symbol = None
+    try:
+        import pa_chart_focus as pcf
+        sector = pcf.stock_sector(symbol.split(".")[0])
+        tkr, label, is_sector = pcf.context_for(sector)
+        if is_sector:
+            sector_df, sector_label, sector_symbol = _daily(tkr), label, tkr
+    except Exception:
+        pass
+    rates = _tour_rates()
+    tour = ct.build_tour(df, market_df=market_df, sector_df=sector_df, sector_label=sector_label,
+                         base_rates=rates, today=pd.Timestamp.today(), sector_symbol=sector_symbol)
+    return jsonify(_jsonable({"symbol": symbol, "asOf": tour["asOf"], "steps": tour["steps"],
+                              "base_rates_asOf": (rates or {}).get("asOf"), "notes": tour["notes"]}))
+
+
+@app.route("/api/failed_breakdown")
+def api_failed_breakdown():
+    """Two-candle stop runs (B-203) for the `failbreak` chart overlay.
+
+    Same detector as the `Failed Breakdown (2-bar sweep)` scanner and
+    `failed_breakdown_study.py`, so chart, scanner and measurement agree.
+    {"events": [...], "fired": bool}; `fired` is the scanner's freshness gate.
+    """
+    symbol    = request.args.get("symbol", "").strip().upper()
+    timeframe = request.args.get("timeframe", "1d")
+    bars_n    = min(int(request.args.get("bars", 300)), 3000)
+    if not symbol:
+        return jsonify({"error": "symbol required"}), 400
+    symbol = sym_dir.resolve_symbol(symbol)
+    source = ds.detect_source(symbol)
+    bars   = source.get_ohlcv(symbol, timeframe, bars_n)
+    df = _bars_to_df(bars)
+    if df is None or len(df) < sc.FB_SUP_LOOKBACK + 20:
+        return jsonify({"symbol": symbol, "events": [], "fired": False})
+
+    def _t(idx):
+        return int(bars[idx]["time"]) if idx is not None and 0 <= idx < len(bars) else None
+
+    events = [{"level": e["level"], "trough_low": e["trough_low"], "touches": e["touches"],
+               "pool": e["pool"], "weak_vol": e["weak_vol"], "divergence": e["divergence"],
+               "vol_x": e["vol_x"], "div_pts": e["div_pts"],
+               "sup_time": _t(e["sup_bar"]), "break_time": _t(e["break_bar"]),
+               "reclaim_time": _t(e["reclaim_bar"])}
+              for e in sc.failed_breakdown_events(df)]
+    try:
+        fired = sc.scan_failed_breakdown(df) is not None
+    except Exception:
+        fired = False
+    return jsonify({"symbol": symbol, "events": events, "fired": fired})
+
+
 @app.route("/api/liquidity")
 def api_liquidity():
     """Liquidity pools (equal highs/lows) + the most recent sweep-and-reclaim.
@@ -1588,6 +1761,45 @@ def api_reversal_events():
                     "from": d_from.isoformat(), "to": d_to.isoformat()})
 
 
+_EVENTS_ANN_CACHE: dict[tuple[str, str], list] = {}
+
+
+@app.route("/api/events")
+def api_events():
+    """B-188 event markers (E results, N material filing, M Budget/MPC,
+    A anomaly) for the daily chart, each with its measured/hypothesis status
+    and the event-day / 5-session move. See tools/chart_events.py."""
+    import datetime as _dt
+    import chart_events as ce
+    from nse_announcements import fetch_announcements
+    symbol = request.args.get("symbol", "").strip().upper()
+    bars_n = min(int(request.args.get("bars", 300)), 3000)
+    if not symbol:
+        return jsonify({"error": "symbol required"}), 400
+    symbol = sym_dir.resolve_symbol(symbol)
+    if symbol.startswith("^"):
+        return jsonify({"symbol": symbol, "events": [], "missing": []})
+    bare = re.sub(r"\.(NS|BO)$", "", symbol, flags=re.IGNORECASE)
+    bars = ds.detect_source(symbol).get_ohlcv(symbol, "1d", bars_n)
+    df = _bars_to_df(bars)
+    if df is None or len(df) < 2:
+        return jsonify({"symbol": symbol, "events": [], "missing": []})
+    df.index = df.index.tz_convert("Asia/Kolkata").tz_localize(None).normalize()
+    times = {str(ts.date()): int(b["time"]) for ts, b in zip(df.index, bars)}
+
+    def ann(sym):
+        key = (sym, _dt.date.today().isoformat())
+        if key not in _EVENTS_ANN_CACHE:
+            _EVENTS_ANN_CACHE[key] = fetch_announcements(sym)
+        return _EVENTS_ANN_CACHE[key]
+
+    res = ce.collect(bare, df, ann_fn=ann)
+    for e in res["events"]:
+        e["time"] = times.get(e["session"])
+    res["symbol"] = symbol
+    return jsonify(res)
+
+
 @app.route("/api/symbols")
 def api_symbols():
     return jsonify({
@@ -1659,30 +1871,33 @@ def ws_handler(ws):
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
-if __name__ == "__main__":
+def build_arg_parser():
+    """The CLI. A function so the default bind is testable (test_chart_routes)."""
+    import argparse
+    ap = argparse.ArgumentParser(description="Trading Bramha chart server")
     # --port so a second instance can be run alongside the live one (verifying a
     # feed change without dropping the websocket clients of the running chart).
-    import argparse as _argparse
-    _ap = _argparse.ArgumentParser(description="Trading Bramha chart server")
-    _ap.add_argument("--port", type=int, default=5001)
-    # ── Why the default is still 0.0.0.0 (B-86) ──────────────────────────────
-    # bandit flags this as B104, and the design review's recommendation was to
-    # default to loopback. That recommendation was made without checking what
-    # binds here, and it is WRONG for this server: the chart is a PWA -- it ships
-    # a service worker, a manifest and maskable icons, and there are INSTALLED
-    # clients (the 2026-08-29 cache regression was found precisely because a fix
-    # never reached one). A phone on the same wifi cannot reach 127.0.0.1, so
-    # defaulting to loopback would silently break the surface the PWA exists for.
-    #
-    # The finding is therefore ACCEPTED rather than fixed, and made explicit:
-    # `--host 127.0.0.1` is one flag away for anyone who wants it. What makes the
-    # exposure tolerable is the rest of the shape -- read-only market endpoints,
-    # no credentials, no writes, and a module route that serves only what the
-    # page references (B-85) rather than anything in `tools/`.
-    _ap.add_argument("--host", default="0.0.0.0",
-                     help="bind address; use 127.0.0.1 to keep it off the LAN "
-                          "(the installed PWA on a phone then cannot reach it)")
-    _args = _ap.parse_args()
+    ap.add_argument("--port", type=int, default=5001)
+    # ── Why the default is loopback (SBC_Tool-z5u, 2026-11-23; was B-86) ─────
+    # B-86 kept 0.0.0.0 because the chart is a PWA with installed clients, and a
+    # phone on the same wifi cannot reach 127.0.0.1. Its premise was "read-only
+    # market endpoints, no credentials, no writes" -- but until SBC_Tool-z5u
+    # Flask's built-in static route served all of tools/, including
+    # trading_bramha.db with the digest's Gmail app password and the screener
+    # session cookie. The 2026-11-23 audit (docs/audit/) found that; the owner
+    # re-decided the trade-off: the default is loopback, and the LAN/PWA bind is
+    # opt-in. The cost is explicit: the installed phone PWA cannot reach a server
+    # started without --lan. Plain HTTP and no auth either way.
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="bind address (default 127.0.0.1, this PC only)")
+    ap.add_argument("--lan", dest="host", action="store_const", const="0.0.0.0",
+                    help="bind all interfaces so the phone PWA can reach it "
+                         "(same as --host 0.0.0.0)")
+    return ap
+
+
+if __name__ == "__main__":
+    _args = build_arg_parser().parse_args()
     _hl_start()
     log.info("Chart server → http://localhost:%d  (bound %s)",
              _args.port, _args.host)

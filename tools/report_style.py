@@ -177,6 +177,19 @@ def report_css() -> str:
 }}
 .tb-stat-val {{ font-family:var(--tb-mono); font-size:17px; font-weight:700; line-height:1.25; }}
 .tb-stat-sub {{ font-size:10.5px; margin-top:2px; }}
+/* Micro-label used by stat_card when no info chip is present. */
+.tb-stat-lbl {{
+  font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--tb-text-muted); font-weight:600; display:inline-block;
+}}
+/* Info chip beside a stat label — question-circle glyph, tooltip on hover. */
+.tb-info {{
+  display:inline-block; width:13px; height:13px; border-radius:50%;
+  border:1px solid var(--tb-text-muted); color:var(--tb-text-muted);
+  font-size:10px; font-weight:700; line-height:13px; text-align:center;
+  cursor:help; margin-left:6px; vertical-align:-1px; opacity:.85;
+}}
+.tb-info:hover {{ border-color:var(--tb-accent); color:var(--tb-accent); }}
 .tb-strip {{ display:grid; gap:8px; margin:6px 0 4px 0; }}
 /* Proportional bar with its value set inside the fill. */
 .tb-bar-track {{
@@ -240,9 +253,13 @@ def chip(label: str, tone: str = "neutral", value: str | None = None) -> str:
 
 
 def stat_card(label: str, value: str | None, sub: str | None = None,
-              tone: str = "neutral") -> str:
+              tone: str = "neutral", formula: str | None = None) -> str:
     """One metric for the strip. `value=None` renders DATA N/A in muted italic
-    rather than a dash that could be mistaken for zero."""
+    rather than a dash that could be mistaken for zero.
+
+    `formula` adds a ⓘ info chip beside the label whose title carries the
+    formula/inputs/source/as-of attribution so every computed number shows its
+    provenance on hover."""
     fg, _ = tone_colors(tone)
     if value is None:
         val_html = f'<div class="tb-stat-val tb-na">{NA}</div>'
@@ -250,7 +267,11 @@ def stat_card(label: str, value: str | None, sub: str | None = None,
         val_html = f'<div class="tb-stat-val" style="color:{fg};">{value}</div>'
     sub_html = (f'<div class="tb-stat-sub" style="color:{TOKENS["text_muted"]};">{sub}</div>'
                 if sub else "")
-    return (f'<div class="tb-stat"><div class="tb-micro">{label}</div>'
+    lbl = f'<span class="tb-stat-lbl">{label}</span>'
+    if formula:
+        esc = formula.replace('"', "&quot;")
+        lbl += f' <span class="tb-info" title="{esc}">&#9432;</span>'
+    return (f'<div class="tb-stat"><div class="tb-micro">{lbl}</div>'
             f'{val_html}{sub_html}</div>')
 
 

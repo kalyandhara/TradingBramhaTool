@@ -25,8 +25,9 @@ from pathlib import Path
 from typing import Callable, Optional
 
 import requests
+from cache_paths import CACHE_ROOT
 
-CACHE = Path(__file__).resolve().parent / "cache" / "industry_map.json"
+CACHE = CACHE_ROOT / "industry_map.json"
 URL = "https://www.screener.in/company/{sym}/"
 LEVELS = ("macro", "sector", "industry", "basic")
 _LINK = re.compile(r'href="/market/[^"]+"[^>]*>\s*([^<]+?)\s*</a>')

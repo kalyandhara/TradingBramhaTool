@@ -17,8 +17,9 @@ the bar files are byte-identical in shape to the shared panel's -- only deeper.
 """
 from pathlib import Path
 import renko_quality_cardinality as card
+from cache_paths import CACHE_ROOT
 
-DEEP = card.HERE / "cache" / "cardinality_deep"
+DEEP = CACHE_ROOT / "cardinality_deep"
 card.CACHE = DEEP
 syms, date = card.universe(500)
 print(f"universe {len(syms)} names (bhavcopy {date})", flush=True)

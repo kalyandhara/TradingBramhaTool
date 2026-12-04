@@ -33,6 +33,10 @@
 <script src="/indicator_browser.js"></script>
 <!-- Elliott Wave detection plug-in — pure computation module, see elliott_wave.js -->
 <script src="/elliott_wave.js"></script>
+<!-- Hurst cycle helpers (FLD) — pure computation, see cycles.js -->
+<script src="/cycles.js"></script>
+<!-- Dual pick replay from Recommendation Audit (?replay=) — see replay_mode.js -->
+<script src="/replay_mode.js"></script>
 <!-- Volume Profile (POC/Value Area/HVN/LVN) plug-in — pure computation module, see volume_profile.js -->
 <script src="/volume_profile.js"></script>
 <!-- Session Volume Profile HD — one profile per session, D/P/B/I classification +
@@ -268,6 +272,33 @@ html, body {
    for. Container query, so it keys off the PANE's width, not the window's — the
    same layout is fine at 2 charts and cramped at 8. */
 .pane { container-type: inline-size; }
+/* ── B-186 Tour panel (layout A: right side) ─────────────────────────────────── */
+.tour-panel {
+  display: none; flex-direction: column; position: absolute; right: 64px; top: 44px; bottom: 34px;
+  width: min(340px, 46%); z-index: 6; background: var(--bg-pane-header);
+  border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 22px rgba(0,0,0,0.25);
+  color: var(--text-primary); font-size: 12px; overflow: hidden;
+}
+.tour-head { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px;
+  border-bottom: 1px solid var(--border-soft); font-weight: 600; font-size: 12.5px; gap: 6px; }
+.tour-close { background: none; border: none; color: var(--text-secondary); font-size: 16px; cursor: pointer; line-height: 1; }
+.tour-nav { padding: 4px 10px; color: var(--text-secondary); font-size: 11px; }
+.tour-nav kbd { border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-family: monospace; }
+.tour-list { overflow-y: auto; padding: 4px 8px 10px; }
+.tour-card { border: 1px solid var(--border-soft); border-radius: 6px; padding: 7px 9px; margin-bottom: 6px;
+  cursor: pointer; background: var(--bg-pane); }
+.tour-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tour-t { font-weight: 600; margin-bottom: 2px; }
+.tour-b { color: var(--text-secondary); line-height: 1.35; }
+.tour-badge { display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 10px; font-size: 10.5px; }
+.tour-badge.edge { background: rgba(46,160,67,0.18); color: #3fb950; }
+.tour-badge.inv  { background: rgba(248,81,73,0.18); color: #f85149; }
+.tour-badge.ord  { background: rgba(139,148,158,0.18); color: var(--text-secondary); }
+.tour-badge.few, .tour-badge.stale { background: rgba(210,153,34,0.18); color: #d29922; }
+.tour-study { margin-top: 3px; font-size: 10.5px; color: var(--text-muted); }
+.tour-watch { margin-top: 4px; font-size: 11px; color: var(--accent); }
+.tour-note { margin-top: 4px; font-size: 10.5px; color: var(--text-muted); }
+
 @container (max-width: 640px) {
   .ph { flex-wrap: wrap; row-gap: 3px; }
   .ticker-wrap {
@@ -1629,7 +1660,7 @@ function applyRangeView(pane) {
   if (!preset.bars || preset.bars >= n) {
     pane.chart.timeScale().fitContent();
   } else {
-    pane.chart.timeScale().setVisibleLogicalRange({ from: n - preset.bars, to: n - 1 });
+    pane.chart.timeScale().setVisibleLogicalRange({ from: n - preset.bars, to: n - 1 + Math.max(pane.ewFwdRoom || 0, pane.fldRoom || 0) });
   }
   // A preset jump rescales BOTH axes. The visible-range event alone is not
   // enough to re-anchor user drawings, because the price autoscale lands a
@@ -1872,6 +1903,12 @@ const INDICATOR_DEFS = [
   {key:'elliott',      label:'Elliott Wave (1-5, A-B-C, W-X-Y)', group:'Levels & Projection', color:'#00e5ff', alias:'elliott wave wxy double zigzag double three complex correction'},
   // B-136: the same engine at a larger zigzag size, drawn over the normal count.
   {key:'ew2deg',       label:'Elliott Wave · larger degree (nesting)', group:'Levels & Projection', color:'#9e9e9e', alias:'elliott wave degree nested higher degree major minor'},
+  // Hurst FLD: price shifted half a cycle forward; the dashed tail runs into future bars.
+  {key:'fld20',        label:'FLD · 20-bar cycle (Hurst)', group:'Levels & Projection', color:'#ffd54f', alias:'fld future line of demarcation hurst cycle time cycle'},
+  {key:'fld40',        label:'FLD · 40-bar cycle (Hurst)', group:'Levels & Projection', color:'#ba68c8', alias:'fld future line of demarcation hurst cycle time cycle'},
+  {key:'fld80',        label:'FLD · 80-bar cycle (Hurst)', group:'Levels & Projection', color:'#bdbdbd', alias:'fld future line of demarcation hurst cycle time cycle'},
+  {key:'swingbox',     label:'Swing box — last trough-to-peak swing copied from the latest low', group:'Levels & Projection', color:'#81c784', alias:'swing box measured move projection time price box cycle'},
+  {key:'cyclewin',     label:'Cycle troughs — measured spacing + next-trough window', group:'Levels & Projection', color:'#4fc3f7', alias:'time cycle trough hurst dominant cycle next low window vertical lines'},
   {key:'fvg',          label:'Fair Value Gap + Buy/Sell signal (FPV)', group:'Smart Money & Structure', color:C_UP},
   {key:'roundbottom',  label:'Rounding Bottom (saucer)',  group:'Price Patterns', color:'#ffab40'},
   {key:'doublebottom', label:'Double Bottom (neckline + quality grade)', group:'Price Patterns', color:'#f778ba', alias:'double bottom W pattern reversal neckline retest agpro quality grade follow through'},
@@ -1882,6 +1919,8 @@ const INDICATOR_DEFS = [
   {key:'structure_chain', label:'Structure Break Chain (BOS/CHoCH + quality)', group:'Smart Money & Structure', color:'#00e676'},
   {key:'orderblock',   label:'Order Blocks (SMC demand / supply zones)', group:'Smart Money & Structure', color:'#4c9aff', alias:'order block ob smart money smc demand supply zone mitigation institutional'},
   {key:'liquidity',    label:'Liquidity Pools + Sweep + BUY signal (equal highs/lows · stop run)', group:'Smart Money & Structure', color:'#ff6d00', alias:'liquidity pool sweep stop hunt stop run raid equal highs equal lows resting stops smc trap reclaim'},
+  {key:'failbreak',    label:'Failed Breakdown (2-candle stop run · SL candle)', group:'Smart Money & Structure', color:'#00c853', alias:'failed breakdown stop run sl candle stop loss hunt two candle sweep bear trap reclaim support b-203'},
+  {key:'bulltrap',     label:'Bull Trap (failed breakout · weak volume · RSI divergence)', group:'Smart Money & Structure', color:'#e53935', alias:'bull trap fake breakout false breakout failed breakout stop run weak volume rsi divergence b-182'},
   {key:'harmonic',     label:'Harmonic (Gartley/Bat/Butterfly/Crab + AB=CD)', group:'Price Patterns', color:'#ba68c8'},
   {key:'projection',   label:'Price Projection (EW + patterns)', group:'Levels & Projection', color:'#4c9aff'},
   {key:'cpr',          label:'CPR (TC / Pivot / BC + R1 / S1, prior bar)', group:'Levels & Projection', color:'#c9a227', alias:'cpr central pivot range floor pivots tc bc pivot r1 s1 value area day'},
@@ -1894,6 +1933,8 @@ const INDICATOR_DEFS = [
   // ── Calendar ────────────────────────────────────────────────────────────────
   {key:'reversal_calendar', label:'Reversal Calendar (Yogas + Lunar)',
                                                      group:'Calendar',           color:'#ffd60a'},
+  {key:'events',       label:'Event Markers (E results · N filing · M Budget/MPC · ⚡ anomaly)',
+                                                     group:'Calendar',           color:'#4a90d9'},
 ];
 // Families, in the order they appear in the rail. Display-only grouping: the
 // stored `key` is unchanged, so saved pane configs survive a regroup.
@@ -2805,6 +2846,9 @@ let retryDelay = 2000;
 const LAYOUT_NS = (new URLSearchParams(location.search).get('layout') || '').replace(/[^\w-]/g, '');
 const LS_COUNT = LAYOUT_NS ? `tb_chart_count_${LAYOUT_NS}` : 'tb_chart_count';
 const LS_PANES = LAYOUT_NS ? `tb_pane_cfg_${LAYOUT_NS}` : 'tb_pane_cfg';
+// `?replay=YYYY-MM-DD` (from Recommendation Audit › Pick replay): pane 1 is the
+// chart as it stood on the pick day, pane 2 everything since. See replay_mode.js.
+const REPLAY = (window.RPM && RPM.parseReplay(location.search)) || null;
 if (LAYOUT_NS && localStorage.getItem(LS_PANES) === null) {
   const base = localStorage.getItem('tb_pane_cfg');
   if (base) localStorage.setItem(LS_PANES, base);
@@ -2985,7 +3029,7 @@ function saveCount(n)  { localStorage.setItem(LS_COUNT, String(n)); }
 function loadPaneCfg() { try { return JSON.parse(localStorage.getItem(LS_PANES)||'{}'); } catch { return {}; } }
 function savePaneCfg() {
   const c = {};
-  panes.forEach((p,i) => { c[i] = {symbol:p.symbol, tf:p.tf, indicators:[...p.indicators], rangePreset:p.rangePreset, chartType:p.chartType, cardMode:p.cardMode, subStackH:p.subStackH || null, collapsedSubs:[...(p.collapsedSubs || [])], subSizes:p.subSizes || {}, subOrder:p.subOrder || []}; });
+  panes.forEach((p,i) => { c[i] = {symbol:p.symbol, tf:p.tf, indicators:[...((p.tour && p.tour.savedInd) || p.indicators)], rangePreset:p.rangePreset, chartType:p.chartType, cardMode:p.cardMode, subStackH:p.subStackH || null, collapsedSubs:[...(p.collapsedSubs || [])], subSizes:p.subSizes || {}, subOrder:p.subOrder || []}; });
   localStorage.setItem(LS_PANES, JSON.stringify(c));
 }
 
@@ -3150,6 +3194,7 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
         <div class="ind-panel">${renderIndicatorPanel()}</div>
       </div>
       <button type="button" class="ind-btn snap-btn" title="Copy chart image to clipboard">📷</button>
+      <button type="button" class="ind-btn tour-btn" title="Tour this chart: what it is doing now, what would change the reading, and what each finding has been followed by on NSE (daily)">TOUR</button>
       <div class="qlinks" title="External research links for this symbol"></div>
       <div class="ticker-wrap">
         <span class="sym-badge">${symbol}</span>
@@ -3260,6 +3305,16 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
   projCanvas.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:7;width:100%;height:100%;';
   chartMain.appendChild(projCanvas);
 
+  // ── Elliott Wave forward channel + scenario paths (drawing aid) ────────────
+  const ewFwdCanvas = document.createElement('canvas');
+  ewFwdCanvas.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:7;width:100%;height:100%;';
+  chartMain.appendChild(ewFwdCanvas);
+
+  // ── Hurst FLD lines incl. forward tail (drawing aid) ───────────────────────
+  const fldCanvas = document.createElement('canvas');
+  fldCanvas.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:7;width:100%;height:100%;';
+  chartMain.appendChild(fldCanvas);
+
   // ── Fibonacci grid + trade-plan canvas overlay ────────────────────────────
   // Lowest z-index of the price-anchored overlays: the grid is a horizontal
   // backdrop that the projection slope, FVG boxes and volume histogram are all
@@ -3317,6 +3372,9 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
           drawPatternZones(pane);
         if (pane && pane.indicators && pane.indicators.has('projection'))
           drawProjection(pane);
+        if (pane && pane.indicators && pane.indicators.has('elliott'))
+          drawEwForward(pane);
+        if (pane && pane.indicators) drawFld(pane);
         // The drawing canvas is sized from offsetWidth/Height on every paint,
         // so a resize leaves it stretched until it repaints.
         if (pane && pane.drawings && pane.drawings.length) scheduleDrawRedraw(pane);
@@ -3345,7 +3403,8 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
       const body = el.querySelector('.chart-body');
       const dock = body.querySelector(':scope > .card-dock');
       const dockH = (dock && dock.offsetParent) ? dock.getBoundingClientRect().height : 0;
-      // Keep the candles at their 100px floor and every sub-plot at least a label strip.
+      // Free both ways from the 25% default: the candles keep their 100px floor
+      // and every sub-plot keeps at least a label strip.
       const maxH = Math.max(40, body.getBoundingClientRect().height - 100 - splitter.offsetHeight - dockH);
       const h = Math.round(Math.min(maxH, Math.max(40, drag.h0 - (ev.clientY - drag.y0))));
       pane.subStackH = h;
@@ -3398,7 +3457,7 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
                  subSizes: (savedSubSizes && typeof savedSubSizes === 'object') ? Object.assign({}, savedSubSizes) : {},
                  // User-chosen top-to-bottom order of sub-plot keys; unknown keys go last.
                  subOrder: Array.isArray(savedSubOrder) ? savedSubOrder.slice() : [],
-                 indSeries: {}, subCharts: {}, volCanvas, fvgCanvas, patternCanvas, projCanvas,
+                 indSeries: {}, subCharts: {}, volCanvas, fvgCanvas, patternCanvas, projCanvas, ewFwdCanvas, fldCanvas,
                  fibCanvas, obCanvas, prteCanvas,
                  drawCanvas, drawTools,
                  drawings: [], drawTool: null, drawSel: null, drawMagnet: true,
@@ -3680,6 +3739,7 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
   });
 
   snapBtn.addEventListener('click', () => copyChartSnapshot(pane));
+  el.querySelector('.tour-btn').addEventListener('click', () => toggleTour(pane));
 
   const rangeBtns = el.querySelectorAll('.range-btn[data-range]');
   rangeBtns.forEach(btn => {
@@ -3714,6 +3774,12 @@ function makePane(idx, symbol, tf, savedIndicators, savedRangePreset, savedChart
       }
       if (chk.checked) pane.indicators.add(key);
       else             pane.indicators.delete(key);
+      // B-186: mid-tour, the user's own tick belongs to the set the tour restores.
+      if (pane.tour && pane.tour.savedInd) {
+        const s = new Set(pane.tour.savedInd);
+        if (chk.checked) s.add(key); else s.delete(key);
+        pane.tour.savedInd = [...s];
+      }
       applyIndicators(pane);
       savePaneCfg();
       if (pane._refreshIndActiveCount) pane._refreshIndActiveCount();
@@ -4248,6 +4314,8 @@ async function copyChartSnapshot(pane) {
     blit(pane.fibCanvas);
     blit(pane.patternCanvas);
     blit(pane.projCanvas);
+    blit(pane.ewFwdCanvas);
+    blit(pane.fldCanvas);
     blit(pane.obCanvas);        // Order Blocks (z-index 7)
     // Session Volume Profile HD (z-index 8, below volCanvas) — draw before it.
     blit(pane.svpCanvas);
@@ -4515,7 +4583,11 @@ function renderIndicatorLegend(pane) {
       `${shortIndicatorLabel(i.label)}</span>`).join('')
     + (rest > 0 ? `<span class="leg leg-more" title="${
         on.slice(LEGEND_MAX_CHIPS).map(i => i.label).join(' · ')
-      }">+${rest}</span>` : '');
+      }">+${rest}</span>` : '')
+    // B-91: VWAP selected but drew nothing — say why.
+    + (pane.indicators.has('vwap') && pane.vwapNote
+        ? `<span class="leg-more" style="color:#f0883e" title="${pane.vwapNote}">⚠ VWAP: ${pane.vwapNote}</span>`
+        : '');
 }
 
 function applyIndicators(pane) {
@@ -4593,6 +4665,8 @@ function applyIndicators(pane) {
   if (!pane.indicators.has('riskbox') && pane.riskBox) clearRiskBox(pane);
   // Clear liquidity pools + sweep marker if deselected.
   if (!pane.indicators.has('liquidity') && pane.liq) clearLiquidity(pane);
+  if (!pane.indicators.has('bulltrap') && pane.btrap) clearBullTrap(pane);
+  if (!pane.indicators.has('failbreak') && pane.fbrk) clearFailedBreakdown(pane);
   // Clear the %R exhaustion main-chart overlay (arrows + tint) if deselected.
   if (!pane.indicators.has('prte') && (pane.prteData || pane._markerSrcs?.prte)) clearPrteOverlay(pane);
   // B-127 status cards go with their line.
@@ -4611,6 +4685,7 @@ function applyIndicators(pane) {
   // Tear down Elliott Wave overlay if deselected
   if (!pane.indicators.has('elliott') && pane.ew) clearElliottWave(pane);
   if (!pane.indicators.has('ew2deg') && pane.ew2) clearEwMajor(pane);
+  if (!cycleLayerOn(pane)) { pane.fldRoom = 0; pane.cyc = null; pane.swing = null; drawFld(pane); }
   // Tear down RSI divergence if deselected. When only RSI is switched off the
   // divergence survives on the price pane; clearRsiDivergence skips the RSI-side
   // removal once subCharts.rsi is gone, since that chart is already destroyed.
@@ -4653,6 +4728,7 @@ function applyIndicators(pane) {
   if (!pane.indicators.has('oiwalls') && pane.oiw) clearOiWalls(pane);
   // Tear down Reversal Calendar markers if deselected
   if (!pane.indicators.has('reversal_calendar') && pane.rev) clearReversalCalendar(pane);
+  if (!pane.indicators.has('events') && pane.evt) clearEventMarkers(pane);
   if (!bars || bars.length < 2) return;
 
   INDICATOR_DEFS.forEach(def => {
@@ -4833,7 +4909,19 @@ function applyIndicators(pane) {
       case 'ema20':  s.setData(emaSeries(bars, 20));  break;
       case 'ema50':  s.setData(emaSeries(bars, 50));  break;
       case 'ema200': s.setData(emaSeries(bars, 200)); break;
-      case 'vwap':   s.setData(vwapSeries(bars, pane.tf)); break;
+      case 'vwap': {
+        const vd = vwapSeries(bars, pane.tf);
+        s.setData(vd);
+        // B-91: absent renders absent, but absence has a cause the reader cannot see.
+        if (!vd.length) {
+          pane.vwapNote = !INTRADAY_TFS.has(pane.tf)
+            ? 'Session VWAP undefined on daily bars — use Anchored VWAP'
+            : 'No traded volume on this feed (index spot — use the futures chart)';
+        } else {
+          pane.vwapNote = null;
+        }
+        break;
+      }
       case 'volume': s.setData(volumeBarSeries(bars)); break;
       case 'simplevol': {
         const rows = classifySimpleVolume(bars);
@@ -5517,6 +5605,10 @@ function applyIndicators(pane) {
   // needed -- price lines and markers are placed by PRICE and TIME, not by pixel
   // coordinates, so they do not care whether LWC has settled its scales yet.
   if (pane.indicators.has('liquidity')) renderLiquidity(pane);
+  // Bull traps (B-182): server-fetched, markers + one price line, like liquidity.
+  if (pane.indicators.has('bulltrap')) renderBullTrap(pane);
+  // Two-candle stop runs (B-203): same pattern as the bull trap, mirrored.
+  if (pane.indicators.has('failbreak')) renderFailedBreakdown(pane);
 
   // Risk box: price lines by PRICE, like liquidity, so no RAF deferral.
   if (pane.indicators.has('riskbox')) renderRiskBox(pane);
@@ -5538,6 +5630,7 @@ function applyIndicators(pane) {
   if (pane.indicators.has('ew2deg')) {
     renderEwMajor(pane);
   }
+  if (cycleLayerOn(pane)) renderFld(pane);
 
   // ── Rounding Bottom overlay (server-side detection, see scanner_templates.py) ─
   if (pane.indicators.has('roundbottom')) {
@@ -5604,6 +5697,10 @@ function applyIndicators(pane) {
   // ── Reversal Calendar overlay (yogas + lunar phases, see reversal_calendar.py)
   if (pane.indicators.has('reversal_calendar')) {
     renderReversalCalendar(pane);
+  }
+  // ── Event markers (B-188, see chart_events.py) ─────────────────────────────
+  if (pane.indicators.has('events')) {
+    renderEventMarkers(pane);
   }
 
   // ── Sub-pane time-range re-sync (fixes stale-range collapse) ─────────────────
@@ -5720,7 +5817,7 @@ function resetPaneVisuals(pane) {
   // Canvas overlays are redrawn from pane.bars on resize/pan, and pane.bars
   // still holds the OLD candles until the fetch lands. Blank the canvases and
   // drop the bars so nothing repaints the old timeframe in the meantime.
-  [pane.volCanvas, pane.fvgCanvas, pane.patternCanvas, pane.projCanvas, pane.fibCanvas, pane.obCanvas, pane.prteCanvas]
+  [pane.volCanvas, pane.fvgCanvas, pane.patternCanvas, pane.projCanvas, pane.ewFwdCanvas, pane.fldCanvas, pane.fibCanvas, pane.obCanvas, pane.prteCanvas]
     .forEach(c => {
       if (!c) return;
       try { c.getContext('2d').clearRect(0, 0, c.width, c.height); } catch {}
@@ -5926,8 +6023,15 @@ function removeSubPane(pane, key) {
 
 // Apply the user's chosen sub-plot stack height (or the automatic layout) and
 // show the splitter only while there is something below the candles to resize.
+// Starting share of the chart body for the sub-plot stack (owner's call: 25%).
+// It is only the default: the splitter drags freely both ways from it, and a
+// double-click comes back to it. Not persisted, so it follows window resizes.
+const SUB_STACK_DEFAULT_FRAC = 0.25;
+
 function applySubStack(pane) {
   const stack = pane.el.querySelector('.sub-panes');
+  const bodyEl = pane.el.querySelector('.chart-body');
+  const bodyH = bodyEl ? bodyEl.getBoundingClientRect().height : 0;
   const splitter = pane.el.querySelector('.pane-splitter');
   if (!stack) return;
   const n = stack.children.length;
@@ -5940,10 +6044,11 @@ function applySubStack(pane) {
     const anyOpen = Array.from(stack.children).some(c => !c.classList.contains('collapsed'));
     toggle.textContent = anyOpen ? '▾ Collapse all' : '▸ Expand all';
   }
-  const userSized = !!(pane.subStackH && n);
+  const stackH = pane.subStackH || (bodyH > 0 ? Math.round(bodyH * SUB_STACK_DEFAULT_FRAC) : 0);
+  const userSized = !!(stackH && n);
   if (userSized) {
     stack.classList.add('user-sized');
-    stack.style.height = pane.subStackH + 'px';
+    stack.style.height = stackH + 'px';
   } else {
     stack.classList.remove('user-sized');
     stack.style.height = '';
@@ -6055,6 +6160,8 @@ function redrawPaneOverlays(pane, immediate = false) {
   // Pattern base-zone boxes are time+price anchored — same staleness as FVG.
   if (has('vcp') || has('roundbottom') || has('doublebottom')) drawPatternZones(pane);
   if (has('projection')) drawProjection(pane);
+  if (has('elliott')) drawEwForward(pane);
+  drawFld(pane);
   // Fibonacci levels are price-anchored, so the y-mapping changing on
   // pan/zoom stales them for the same reason the volume profile stales.
   if (has('fib')) drawFibonacci(pane);
@@ -7440,8 +7547,241 @@ function renderObvDivergence(pane) {
   setPaneMarkers(pane, 'obvdiv', markers);
 }
 
+// Forward channel + primary/alternate paths from the LIVE count only. Placed by
+// bar index via logicalToCoordinate, which (unlike timeToCoordinate) maps
+// indices past the last bar into the chart's right-hand whitespace.
+const EW_FWD_BARS = 30;
+
+function computeEwForward(active) {
+  if (!active || !EW.forwardScenarios) return null;
+  return {channel: EW.channelFor(active, EW_FWD_BARS),
+          scenarios: EW.forwardScenarios(active, {session: null})};
+}
+
+function drawEwForward(pane) {
+  const canvas = pane.ewFwdCanvas;
+  if (!canvas) return;
+  const {W, H} = sizeOverlay(canvas);
+  if (W === 0 || H === 0) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  const f = pane.ew && pane.ew.fwd;
+  if (!f || !pane.indicators.has('elliott')) return;
+  const ts = pane.chart.timeScale();
+  const xy = (idx, price) => {
+    let x = null, y = null;
+    try { x = ts.logicalToCoordinate(idx); y = pane.series.priceToCoordinate(price); } catch {}
+    return (x == null || y == null) ? null : [x, y];
+  };
+  const seg = (a, b) => {
+    const p = xy(a.idx, a.price), q = xy(b.idx, b.price);
+    if (!p || !q) return;
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+  };
+  ctx.save();
+  ctx.font = '11px -apple-system, "Segoe UI", sans-serif';
+  ctx.textBaseline = 'middle';
+
+  if (f.channel) {
+    ctx.strokeStyle = 'rgba(66,165,245,0.75)'; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]);
+    seg(f.channel.base.from, f.channel.base.to);
+    seg(f.channel.parallel.from, f.channel.parallel.to);
+  }
+
+  f.scenarios.forEach(s => {
+    const primary = s.role === 'primary';
+    const col = primary ? 'rgba(255,255,255,0.9)' : 'rgba(255,171,64,0.7)';
+    ctx.strokeStyle = col; ctx.fillStyle = col;
+    ctx.lineWidth = primary ? 2 : 1.4; ctx.setLineDash(primary ? [7, 4] : [3, 4]);
+    for (let i = 1; i < s.points.length; i++) seg(s.points[i - 1], s.points[i]);
+    s.points.slice(1).forEach(p => {
+      const q = xy(p.idx, p.price);
+      if (q) ctx.fillText(`(${p.label})`, q[0] + 4, q[1] + (p.price >= s.points[0].price ? -9 : 9));
+    });
+    // Invalidation tick at the path's anchor, labelled with its price.
+    const a = s.points[0], q = xy(a.idx, s.invalidation.price);
+    if (q) {
+      ctx.setLineDash([]); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(q[0] - 6, q[1]); ctx.lineTo(q[0] + 40, q[1]); ctx.stroke();
+      ctx.fillText(`✕ ${s.kind} ${s.invalidation.price.toFixed(2)}`, q[0] + 44, q[1]);
+    }
+  });
+
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(158,158,158,0.9)';
+  ctx.textAlign = 'right';
+  ctx.fillText('EW forward path: drawing aid, not measured', W - 70, 12);
+  ctx.restore();
+}
+
+// ── Hurst FLD overlay (cycles.js) ────────────────────────────────────────────
+// FLD = close shifted c/2 bars right, so its last c/2 points sit on bars not
+// yet printed: solid up to the last bar, dashed beyond. Drawn by bar index via
+// logicalToCoordinate, like drawEwForward. Drawing aid, not measured.
+const FLD_STYLES = {fld20: [20, '#ffd54f'], fld40: [40, '#ba68c8'], fld80: [80, '#bdbdbd']};
+
+function fldCycles(pane) {
+  if (!pane || !pane.indicators) return [];
+  return Object.keys(FLD_STYLES).filter(k => pane.indicators.has(k));
+}
+
+// FLD lines and the measured cycle-trough window share one canvas.
+function cycleLayerOn(pane) {
+  return fldCycles(pane).length > 0 ||
+         !!(pane && pane.indicators && (pane.indicators.has('cyclewin') || pane.indicators.has('swingbox')));
+}
+
+function renderFld(pane) {
+  const bars = pane.bars;
+  if (!window.CY || !bars || !bars.length) return;
+  const last = bars.length - 1;
+  // Measured cycle: trough spacing of the same zigzag the EW count uses.
+  pane.cyc = null; pane.swing = null;
+  const wantCyc = pane.indicators.has('cyclewin'), wantBox = pane.indicators.has('swingbox');
+  if ((wantCyc || wantBox) && window.EW) {
+    let pv = [];
+    try { pv = EW.computeZigzag(bars); } catch {}
+    if (wantCyc) pane.cyc = CY.dominantCycle(pv, last);
+    if (wantBox) pane.swing = CY.swingBox(pv);
+  }
+  // Leave room right of the last bar for the longest selected tail / window,
+  // but only move the view when it already ends at the last bar (as EW does).
+  const ahead = fldCycles(pane).map(k => Math.floor(FLD_STYLES[k][0] / 2));
+  if (pane.cyc && !pane.cyc.overdue) ahead.push(pane.cyc.next.to - last);
+  if (pane.swing) ahead.push(pane.swing.projected.to.idx - last);
+  const need = Math.min(Math.max(0, ...ahead) + 3, 80);
+  const grow = need > (pane.fldRoom || 0);
+  pane.fldRoom = need;
+  const tsc = pane.chart.timeScale();
+  const r = tsc.getVisibleLogicalRange();
+  const room = Math.max(pane.ewFwdRoom || 0, need);
+  if (grow && r && r.to >= bars.length - 2 && r.to < bars.length - 1 + room)
+    tsc.setVisibleLogicalRange({from: r.from, to: bars.length - 1 + room});
+  requestAnimationFrame(() => drawFld(pane));
+}
+
+function drawFld(pane) {
+  const canvas = pane && pane.fldCanvas;
+  if (!canvas) return;
+  const {W, H} = sizeOverlay(canvas);
+  if (W === 0 || H === 0) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  const keys = fldCycles(pane);
+  const bars = pane.bars;
+  if (!cycleLayerOn(pane) || !window.CY || !bars || !bars.length) return;
+  const closes = bars.map(b => b.close);
+  const ts = pane.chart.timeScale();
+  const range = ts.getVisibleLogicalRange();
+  const lo = range ? Math.floor(range.from) - 1 : -Infinity;
+  const hi = range ? Math.ceil(range.to) + 1 : Infinity;
+  const xy = p => {
+    let x = null, y = null;
+    try { x = ts.logicalToCoordinate(p.idx); y = pane.series.priceToCoordinate(p.value); } catch {}
+    return (x == null || y == null) ? null : [x, y];
+  };
+  const path = pts => {
+    ctx.beginPath();
+    let open = false;
+    pts.forEach(p => {
+      if (p.idx < lo || p.idx > hi) { open = false; return; }
+      const q = xy(p);
+      if (!q) { open = false; return; }
+      open ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]);
+      open = true;
+    });
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.font = '11px -apple-system, "Segoe UI", sans-serif';
+  ctx.textBaseline = 'middle';
+  keys.forEach(k => {
+    const [cycle, col] = FLD_STYLES[k];
+    const f = CY.fld(closes, cycle);
+    if (!f) return;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.3; ctx.setLineDash([]);
+    path(f.known);
+    // Dashed tail starts at the last known point so the two parts join.
+    const tail = f.known.slice(-1).concat(f.forward);
+    ctx.setLineDash([5, 4]);
+    path(tail);
+    const end = f.forward[f.forward.length - 1], q = end && xy(end);
+    if (q) { ctx.setLineDash([]); ctx.fillText(`FLD ${cycle}`, q[0] + 4, q[1]); }
+  });
+  ctx.globalAlpha = 1; ctx.setLineDash([]);
+
+  // Measured cycle: shaded next-trough window (q1..q3), solid line at the
+  // median, dotted line at the half-cycle mark, dotted line at the last trough.
+  const cyc = pane.indicators.has('cyclewin') ? pane.cyc : null;
+  const xAt = i => { try { return ts.logicalToCoordinate(i); } catch { return null; } };
+  const vline = (i, dash, col) => {
+    const x = xAt(i);
+    if (x == null) return null;
+    ctx.strokeStyle = col; ctx.setLineDash(dash); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    return x;
+  };
+  let cycNote = null;
+  if (cyc) {
+    const col = 'rgba(79,195,247,0.85)';
+    vline(cyc.lastTrough, [2, 3], 'rgba(79,195,247,0.5)');
+    vline(cyc.half, [2, 3], 'rgba(79,195,247,0.5)');
+    const x0 = xAt(cyc.next.from), x1 = xAt(cyc.next.to);
+    if (x0 != null && x1 != null) {
+      ctx.fillStyle = 'rgba(79,195,247,0.10)';
+      ctx.fillRect(x0, 0, Math.max(2, x1 - x0), H);
+    }
+    const xm = vline(cyc.next.idx, [], col);
+    const iqr = `${Math.round(cyc.q1)}–${Math.round(cyc.q3)}`;
+    cycNote = `cycle ≈ ${Math.round(cyc.median)} bars, IQR ${iqr}, n = ${cyc.n}` +
+              (cyc.overdue ? ' · next-trough window passed with no new low' : '') +
+              // B-204 (daily, ~7-bar cycles): window hit 55.8% vs 55.3% same-width baseline.
+              ' · measured B-204 (daily): window 55.8% vs 55.3% baseline, +0.5 pts';
+    if (xm != null) {
+      ctx.setLineDash([]); ctx.fillStyle = col; ctx.textAlign = 'left';
+      ctx.fillText('next trough', xm + 4, H - 40);
+    }
+  } else if (pane.indicators.has('cyclewin')) {
+    cycNote = 'cycle: too few confirmed troughs to measure';
+  }
+
+  // Swing box: the source swing outlined faintly, the copy from the latest low
+  // shaded, with a diagonal from trough to the copied peak.
+  const sw = pane.indicators.has('swingbox') ? pane.swing : null;
+  const box = (b, fill, stroke) => {
+    const p = xy({idx: b.from.idx, value: b.from.price}), q = xy({idx: b.to.idx, value: b.to.price});
+    if (!p || !q) return null;
+    if (fill) { ctx.fillStyle = fill; ctx.fillRect(p[0], q[1], q[0] - p[0], p[1] - q[1]); }
+    ctx.strokeStyle = stroke; ctx.setLineDash([]); ctx.lineWidth = 1;
+    ctx.strokeRect(p[0], q[1], q[0] - p[0], p[1] - q[1]);
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    return q;
+  };
+  if (sw) {
+    box(sw.source, null, 'rgba(129,199,132,0.45)');
+    const q = box(sw.projected, 'rgba(129,199,132,0.12)', 'rgba(129,199,132,0.85)');
+    if (q) {
+      ctx.setLineDash([]); ctx.fillStyle = 'rgba(129,199,132,0.95)'; ctx.textAlign = 'left';
+      ctx.fillText(`+${sw.rise.toFixed(2)} in ${sw.bars} bars → ${sw.projected.to.price.toFixed(2)}`, q[0] + 4, q[1] - 8);
+    }
+  } else if (pane.indicators.has('swingbox')) {
+    cycNote = (cycNote ? cycNote + ' · ' : '') + 'swing box: no completed swing yet';
+  }
+
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(158,158,158,0.9)';
+  ctx.textAlign = 'right';
+  ctx.fillText('FLD / cycles: drawing aid, not measured', W - 70, 26);
+  if (cycNote) ctx.fillText(cycNote, W - 70, 40);
+  ctx.restore();
+}
+
 function clearElliottWave(pane) {
   if (!pane.ew) return;
+  pane.ew.fwd = null;
+  if (pane.ewFwdCanvas) pane.ewFwdCanvas.getContext('2d').clearRect(0, 0, pane.ewFwdCanvas.width, pane.ewFwdCanvas.height);
   Object.values(pane.ew.lineSeries).forEach(s => { try { pane.chart.removeSeries(s); } catch {} });
   pane.ew.fibLineSeries.forEach(s => { try { pane.chart.removeSeries(s); } catch {} });
   setPaneMarkers(pane, 'elliott', null);
@@ -7588,6 +7928,21 @@ function renderElliottWave(pane) {
   const lastCorrective = lc.corrective || undefined;
   const lastComplex    = lc.complex || undefined;
   const cxLive = !!(lc.live && lc.active && lc.complex && lc.active.id === lc.complex.id);
+  ew.fwd = lc.live ? computeEwForward(lc.active) : null;
+  pane.ewFwdRoom = 0;
+  if (ew.fwd && ew.fwd.scenarios.length) {
+    // Make room right of the last bar so the path is visible — only when the
+    // view already ends at the last bar, and only on recompute, so a user who
+    // has panned into history is left alone.
+    const far = Math.max(...ew.fwd.scenarios.flatMap(s => s.points.map(q => q.idx)));
+    const need = Math.min(far - (bars.length - 1) + 3, 80);
+    pane.ewFwdRoom = need;
+    const tsc = pane.chart.timeScale();
+    const r = tsc.getVisibleLogicalRange();
+    if (r && r.to >= bars.length - 2 && r.to < bars.length - 1 + need)
+      tsc.setVisibleLogicalRange({from: r.from, to: bars.length - 1 + need});
+  }
+  requestAnimationFrame(() => drawEwForward(pane));
 
   // ── Elliott Wave + Volume Profile confluence ──────────────────────────────
   // Only meaningful once both modules have run — relies on drawVolumeProfile()
@@ -10616,6 +10971,363 @@ function drawLiquidity(pane) {
   }
 }
 
+// ── Bull Trap overlay (B-182) ───────────────────────────────────────────────
+// The detector lives in scanner_templates.bull_trap_events and is served by
+// /api/bull_trap; nothing is recomputed here. A FULL trap (failed breakout +
+// weak volume + RSI divergence) gets a red arrow above the trap bar; a plain
+// failed breakout gets a small unlabelled grey dot as context. The trap level
+// is drawn only while the scanner's freshness gate is live (`fired`): an old
+// trap's level across today's prices would read as a current line.
+const BT_TRAP = '#e53935';
+const BT_FAILED = '#9e9e9e';
+
+// ── B-186: Tour this chart ──────────────────────────────────────────────────────
+// The server (/api/tour → chart_tour.build_tour) decides every finding, its
+// Watch line and its measured badge; nothing is recomputed here. This block only
+// renders the side panel and executes the step's ACTIONS, which come from a closed
+// set of seven. Everything the tour draws lives on its own layer: tour price
+// lines, the 'tour' marker source, compare line series, and an indicator set
+// saved before the tour first adds one — CLEAR (and closing the panel) removes
+// exactly that and restores the user's indicators, never their drawings.
+const TOUR_TONE  = { up: C_UP, down: C_DOWN, neutral: '#8b949e', accent: '#58a6ff' };
+const TOUR_BADGE = { EDGE: 'edge', INVERTED: 'inv', ORDINARY: 'ord', TOO_FEW: 'few', NOT_MEASURED: 'few' };
+const TOUR_CMP_COLORS = ['#f0883e', '#a371f7', '#3fb950'];
+let tourPane = null;
+
+function tourEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function tourDate(t) {
+  return t ? new Date(t * 1000).toISOString().slice(0, 10) : '—';
+}
+
+function ensureTourPanel(pane) {
+  let el = pane.el.querySelector('.tour-panel');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'tour-panel';
+    el.addEventListener('click', e => {
+      if (e.target.closest('.tour-close')) { closeTour(pane); return; }
+      const card = e.target.closest('.tour-card');
+      if (card) runTourStep(pane, Number(card.dataset.i));
+    });
+    pane.el.appendChild(el);
+  }
+  return el;
+}
+
+async function openTour(pane) {
+  const panel = ensureTourPanel(pane);
+  if (!pane.tour) pane.tour = { data: null, idx: 0, priceLines: [], markers: [], compare: [], savedInd: null, reqKey: null };
+  tourPane = pane;
+  const btn = pane.el.querySelector('.tour-btn');
+  if (btn) btn.classList.add('active');
+  panel.style.display = 'flex';
+  panel.innerHTML = `<div class="tour-head"><span>Tour · ${tourEsc(pane.symbol)} · loading…</span><button type="button" class="tour-close" title="Close the tour">×</button></div>`;
+  const key = `${pane.symbol}|${pane.tf}`;
+  pane.tour.reqKey = key;
+  let data;
+  try {
+    const r = await fetch(`${SERVER}/api/tour?symbol=${encodeURIComponent(pane.symbol)}&timeframe=${encodeURIComponent(pane.tf)}`);
+    data = await r.json();
+  } catch (e) {
+    data = { steps: [], notes: [`Tour unavailable (${e})`] };
+  }
+  // Race guard: the pane switched symbol/timeframe, or the tour was closed.
+  if (!pane.tour || pane.tour.reqKey !== key || `${pane.symbol}|${pane.tf}` !== key) return;
+  tourClear(pane);
+  pane.tour.data = data;
+  pane.tour.idx = 0;
+  renderTourPanel(pane);
+  if ((data.steps || []).length) runTourStep(pane, 0);
+}
+
+function closeTour(pane) {
+  if (!pane.tour) return;
+  tourClear(pane);
+  pane.tour = null;
+  const panel = pane.el.querySelector('.tour-panel');
+  if (panel) panel.style.display = 'none';
+  const btn = pane.el.querySelector('.tour-btn');
+  if (btn) btn.classList.remove('active');
+  if (tourPane === pane) tourPane = null;
+}
+
+function toggleTour(pane) { pane.tour ? closeTour(pane) : openTour(pane); }
+
+function renderTourPanel(pane) {
+  const panel = ensureTourPanel(pane);
+  const d = pane.tour.data || {};
+  const steps = d.steps || [];
+  const cards = steps.map((s, i) => {
+    const b = s.badge;
+    // Prototype-safe lookup and escaped anyway: nothing from the server reaches
+    // the HTML parser unescaped, even a label the server is meant to clamp.
+    const cls = b && Object.prototype.hasOwnProperty.call(TOUR_BADGE, b.label) ? TOUR_BADGE[b.label] : 'few';
+    const badge = b ? `<div class="tour-badge ${tourEsc(cls)}${b.stale || b.unconfirmed ? ' stale' : ''}" title="Panel base rate: gross of costs, today's NIFTY 500 members applied back (survivorship), excess vs the stock's own normal day, not the market${b.stale ? ` — measured ${tourEsc(b.asOf)}, refresh due` : ''}">${tourEsc(b.text)}${b.stale ? ` · <b>as of ${tourEsc(b.asOf)}</b>` : ''}</div>` : '';
+    const study = b && b.study && b.study.headline
+      ? `<div class="tour-study">Pre-registered: ${tourEsc(b.study.id)} (${tourEsc(b.study.date || '')}) — ${tourEsc(b.study.headline)}</div>` : '';
+    const watch = s.watch ? `<div class="tour-watch">Watch: ${tourEsc(s.watch.text)}</div>` : '';
+    return `<div class="tour-card" data-i="${i}"><div class="tour-t">${tourEsc(s.title)}</div><div class="tour-b">${tourEsc(s.body)}</div>${badge}${study}${watch}</div>`;
+  }).join('');
+  const notes = (d.notes || []).map(n => `<div class="tour-note">${tourEsc(n)}</div>`).join('');
+  panel.innerHTML = `
+    <div class="tour-head"><span>Tour · ${tourEsc(d.symbol || pane.symbol)} · ${steps.length ? `daily · as of ${tourDate(d.asOf)}` : 'daily only'}</span>
+      <button type="button" class="tour-close" title="Close the tour">×</button></div>
+    <div class="tour-nav"><kbd>[</kbd><kbd>]</kbd> <span class="tour-pos"></span></div>
+    <div class="tour-list">${cards}${notes}</div>`;
+}
+
+function runTourStep(pane, i) {
+  if (!pane.tour || !pane.tour.data) return;
+  const steps = pane.tour.data.steps || [];
+  if (!steps.length) return;
+  i = Math.max(0, Math.min(steps.length - 1, i));
+  pane.tour.idx = i;
+  const panel = ensureTourPanel(pane);
+  panel.querySelectorAll('.tour-card').forEach(c => c.classList.toggle('on', Number(c.dataset.i) === i));
+  const on = panel.querySelector('.tour-card.on');
+  if (on) on.scrollIntoView({ block: 'nearest' });
+  const pos = panel.querySelector('.tour-pos');
+  if (pos) pos.textContent = `step ${i + 1} of ${steps.length}`;
+  runTourActions(pane, steps[i].actions || []);
+}
+
+function tourSyncIndicatorChecks(pane) {
+  pane.el.querySelectorAll('.ind-chk').forEach(chk => { chk.checked = pane.indicators.has(chk.dataset.key); });
+  if (pane._refreshIndActiveCount) pane._refreshIndActiveCount();
+}
+
+function tourClear(pane) {
+  const st = pane.tour;
+  if (!st) return;
+  (st.priceLines || []).forEach(pl => { try { pane.series.removePriceLine(pl); } catch {} });
+  st.priceLines = [];
+  st.markers = [];
+  setPaneMarkers(pane, 'tour', null);
+  (st.compare || []).forEach(s => { try { pane.chart.removeSeries(s); } catch {} });
+  st.compare = [];
+  if (st.savedInd) {
+    // Restore exactly the user's set. Deliberately NOT savePaneCfg(): nothing the
+    // tour switched on is ever persisted to the user's layout.
+    pane.indicators = new Set(st.savedInd);
+    st.savedInd = null;
+    applyIndicators(pane);
+    tourSyncIndicatorChecks(pane);
+  }
+}
+
+async function tourCompare(pane, symbols) {
+  const st = pane.tour;
+  if (!st || !pane.bars || !pane.bars.length) return;
+  const range = pane.chart.timeScale().getVisibleRange();
+  const t0 = range && typeof range.from === 'number' ? range.from : pane.bars[Math.max(0, pane.bars.length - 21)].time;
+  const base = pane.bars.find(b => b.time >= t0);
+  if (!base) return;
+  const key = st.reqKey;
+  for (let k = 0; k < symbols.length; k++) {
+    const sym = symbols[k];
+    let bars = [];
+    try {
+      const r = await fetch(`${SERVER}/api/ohlcv?symbol=${encodeURIComponent(sym)}&timeframe=1d&bars=400`);
+      bars = (await r.json()).bars || [];
+    } catch { continue; }
+    if (!pane.tour || pane.tour.reqKey !== key) return;
+    const ref = bars.find(b => b.time >= t0);
+    if (!ref || !ref.close) continue;
+    const f = base.close / ref.close;
+    const s = pane.chart.addLineSeries({ color: TOUR_CMP_COLORS[k % TOUR_CMP_COLORS.length], lineWidth: 2,
+      priceLineVisible: false, lastValueVisible: true, title: `${sym} (rebased)` });
+    s.setData(bars.filter(b => b.time >= t0).map(b => ({ time: b.time, value: b.close * f })));
+    pane.tour.compare.push(s);
+  }
+}
+
+function runTourActions(pane, actions) {
+  const st = pane.tour;
+  if (!st) return;
+  for (const a of actions) {
+    switch (a.type) {
+      case 'CLEAR':
+        tourClear(pane);
+        break;
+      case 'ZOOM_TO_RANGE':
+        try { pane.chart.timeScale().setVisibleRange({ from: a.from, to: a.to }); } catch {}
+        break;
+      case 'PRICE_LEVEL':
+        try {
+          st.priceLines.push(pane.series.createPriceLine({ price: a.price, color: TOUR_TONE[a.tone] || TOUR_TONE.accent,
+            lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: a.label }));
+        } catch {}
+        break;
+      case 'HIGHLIGHT_CANDLE':
+        st.markers.push({ time: a.time, position: a.tone === 'down' ? 'aboveBar' : 'belowBar',
+          color: TOUR_TONE[a.tone] || TOUR_TONE.accent, shape: a.tone === 'down' ? 'arrowDown' : a.tone === 'up' ? 'arrowUp' : 'circle' });
+        setPaneMarkers(pane, 'tour', st.markers.slice());
+        break;
+      case 'HIGHLIGHT_RANGE':
+        [a.from, a.to].forEach(t => st.markers.push({ time: t, position: 'belowBar', shape: 'square',
+          color: TOUR_TONE[a.tone] || TOUR_TONE.accent }));
+        setPaneMarkers(pane, 'tour', st.markers.slice());
+        break;
+      case 'INDICATORS': {
+        if (!st.savedInd) st.savedInd = [...pane.indicators];
+        (a.ids || []).forEach(id => pane.indicators.add(id));
+        applyIndicators(pane);
+        tourSyncIndicatorChecks(pane);
+        break;
+      }
+      case 'COMPARE':
+        tourCompare(pane, a.symbols || []);
+        break;
+      default:
+        break;      // unknown action types are ignored, never guessed at
+    }
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (!tourPane || !tourPane.tour) return;
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === ']') { e.preventDefault(); runTourStep(tourPane, tourPane.tour.idx + 1); }
+  else if (e.key === '[') { e.preventDefault(); runTourStep(tourPane, tourPane.tour.idx - 1); }
+  else if (e.key === 'Escape') { closeTour(tourPane); }
+});
+
+function ensureBullTrapState(pane) {
+  if (!pane.btrap) pane.btrap = {priceLines: [], lastFetchKey: null, inflight: false};
+  return pane.btrap;
+}
+
+function clearBullTrap(pane) {
+  const st = pane.btrap;
+  if (!st) return;
+  (st.priceLines || []).forEach(pl => { try { pane.series.removePriceLine(pl); } catch {} });
+  st.priceLines = [];
+  setPaneMarkers(pane, 'btrap', null);
+  pane.btrap = null;
+}
+
+async function renderBullTrap(pane) {
+  const st = ensureBullTrapState(pane);
+  if (!pane.bars || !pane.bars.length) return;
+  const key = `${pane.symbol}:${pane.tf}:${pane.bars[pane.bars.length - 1].time}`;
+  if (st.lastFetchKey === key && st.data) { drawBullTrap(pane); return; }
+  if (st.inflight) return;
+  st.inflight = true;
+  try {
+    const url = `${SERVER}/api/bull_trap?symbol=${encodeURIComponent(pane.symbol)}` +
+                `&timeframe=${pane.tf}&bars=${TF_BARS[pane.tf] || 300}`;
+    const res = await fetch(url);
+    st.data = res.ok ? await res.json() : {events: [], fired: false};
+    st.lastFetchKey = key;
+  } catch (e) {
+    console.warn('bull trap fetch failed:', e);
+    st.data = {events: [], fired: false};
+  } finally {
+    st.inflight = false;
+  }
+  if (pane.indicators.has('bulltrap')) drawBullTrap(pane);
+}
+
+function bullTrapMarkers(events, fired) {
+  // Pure: events -> Lightweight Charts markers (exported for the node test).
+  const lastFull = [...events].reverse().find(e => e.full);
+  return events.filter(e => e.trap_time).map(e => e.full ? {
+    time: e.trap_time, position: 'aboveBar', color: BT_TRAP, shape: 'arrowDown',
+    text: `${fired && e === lastFull ? 'NOW · ' : ''}BULL TRAP · vol ${e.vol_x}× · RSI −${e.div_pts}`,
+  } : {
+    time: e.trap_time, position: 'aboveBar', color: BT_FAILED, shape: 'circle',
+    size: 0.5, text: '',
+  });
+}
+
+function drawBullTrap(pane) {
+  const st = pane.btrap;
+  if (!st || !st.data) return;
+  (st.priceLines || []).forEach(pl => { try { pane.series.removePriceLine(pl); } catch {} });
+  st.priceLines = [];
+  const events = st.data.events || [];
+  const lastFull = [...events].reverse().find(e => e.full);
+  if (lastFull && st.data.fired) {
+    try {
+      st.priceLines.push(pane.series.createPriceLine({
+        price: lastFull.level, color: BT_TRAP, lineWidth: 1, lineStyle: 2,
+        axisLabelVisible: true, title: `bull trap level ${lastFull.level} · NOW`,
+      }));
+    } catch {}
+  }
+  const markers = bullTrapMarkers(events, !!st.data.fired);
+  setPaneMarkers(pane, 'btrap', markers.length ? markers : null);
+}
+
+// ── Failed Breakdown overlay (B-203) ────────────────────────────────────────
+// Detector: scanner_templates.failed_breakdown_events via /api/failed_breakdown.
+// A green arrow under each reclaim bar (the close back above support); bolder
+// text when the support was a pool of equal lows. The support line shows only
+// while the scanner's freshness gate is live, like the bull trap's level.
+const FB_UP = '#00c853';
+
+function ensureFailedBreakdownState(pane) {
+  if (!pane.fbrk) pane.fbrk = {priceLines: [], lastFetchKey: null, inflight: false};
+  return pane.fbrk;
+}
+
+function clearFailedBreakdown(pane) {
+  const st = pane.fbrk;
+  if (!st) return;
+  (st.priceLines || []).forEach(pl => { try { pane.series.removePriceLine(pl); } catch {} });
+  st.priceLines = [];
+  setPaneMarkers(pane, 'fbrk', null);
+  pane.fbrk = null;
+}
+
+async function renderFailedBreakdown(pane) {
+  const st = ensureFailedBreakdownState(pane);
+  if (!pane.bars || !pane.bars.length) return;
+  const key = `${pane.symbol}:${pane.tf}:${pane.bars[pane.bars.length - 1].time}`;
+  if (st.lastFetchKey === key && st.data) { drawFailedBreakdown(pane); return; }
+  if (st.inflight) return;
+  st.inflight = true;
+  try {
+    const url = `${SERVER}/api/failed_breakdown?symbol=${encodeURIComponent(pane.symbol)}` +
+                `&timeframe=${pane.tf}&bars=${TF_BARS[pane.tf] || 300}`;
+    const res = await fetch(url);
+    st.data = res.ok ? await res.json() : {events: [], fired: false};
+    st.lastFetchKey = key;
+  } catch (e) {
+    console.warn('failed breakdown fetch failed:', e);
+    st.data = {events: [], fired: false};
+  } finally {
+    st.inflight = false;
+  }
+  if (pane.indicators.has('failbreak')) drawFailedBreakdown(pane);
+}
+
+function drawFailedBreakdown(pane) {
+  const st = pane.fbrk;
+  if (!st || !st.data) return;
+  (st.priceLines || []).forEach(pl => { try { pane.series.removePriceLine(pl); } catch {} });
+  st.priceLines = [];
+  const events = (st.data.events || []).filter(e => e.reclaim_time);
+  const last = events[events.length - 1];
+  if (last && st.data.fired) {
+    try {
+      st.priceLines.push(pane.series.createPriceLine({
+        price: last.level, color: FB_UP, lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
+        title: `stop run reclaimed ${last.level} · NOW`,
+      }));
+    } catch {}
+  }
+  const markers = events.map(e => ({
+    time: e.reclaim_time, position: 'belowBar', color: FB_UP,
+    shape: e.pool ? 'arrowUp' : 'circle', size: e.pool ? 1 : 0.6,
+    text: e.pool ? `STOP RUN · ${e.touches}-touch lows` : '',
+  }));
+  setPaneMarkers(pane, 'fbrk', markers.length ? markers : null);
+}
+
 function clearOiWalls(pane) {
   const st = pane.oiw;
   if (!st) return;
@@ -11312,6 +12024,93 @@ function renderFibInfo(pane, d) {
   el.style.display = 'block';
 }
 
+// ── Event markers (B-188) ─────────────────────────────────────────────────────
+// Backed by /api/events (tools/chart_events.py). E results, N material NSE
+// filing, M Budget / RBI MPC day, A (drawn ⚡) price/volume anomaly. Each
+// event carries what the desk knows about its kind: only Budget and MPC days
+// are measured (B-184); the rest say "hypothesis". [ and ] step between events
+// on daily panes and pin a card with the event-day and 5-session move.
+const EVENT_STYLE = {
+  E: {text: 'E', color: '#4a90d9', position: 'aboveBar', shape: 'circle'},
+  N: {text: 'N', color: '#8e7cc3', position: 'aboveBar', shape: 'circle'},
+  M: {text: 'M', color: '#d9822b', position: 'belowBar', shape: 'square'},
+  A: {text: '⚡', color: '#e0b000', position: 'aboveBar', shape: 'arrowDown'},
+};
+
+function clearEventMarkers(pane) {
+  if (!pane.evt) return;
+  setPaneMarkers(pane, 'events', null);
+  if (pane.evt.cardEl) pane.evt.cardEl.remove();
+  pane.evt = null;
+}
+
+async function renderEventMarkers(pane) {
+  if (pane.tf !== '1d') { setPaneMarkers(pane, 'events', null); return; }
+  if (!pane.evt) pane.evt = {key: null, events: [], idx: -1, cardEl: null, missing: []};
+  const ev = pane.evt;
+  const n = (pane.bars || []).length;
+  const key = `${pane.symbol}:${n}`;
+  if (ev.key !== key) {
+    try {
+      const r = await fetch(`${SERVER}/api/events?symbol=${encodeURIComponent(pane.symbol)}&bars=${n}`);
+      if (!r.ok) throw new Error(r.status);
+      const data = await r.json();
+      ev.events = (data.events || []).filter(e => e.time != null);
+      ev.missing = data.missing || [];
+      ev.key = key; ev.idx = -1;
+    } catch (e) {
+      console.warn('events fetch failed:', e);
+      setPaneMarkers(pane, 'events', null);
+      return;
+    }
+  }
+  setPaneMarkers(pane, 'events', ev.events.map(e => {
+    const st = EVENT_STYLE[e.kind] || EVENT_STYLE.N;
+    return {time: e.time, position: st.position, color: st.color,
+            shape: st.shape, size: 0.9, text: st.text};
+  }));
+}
+
+function _pct(v) { return v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1) + ' %'; }
+
+function stepEvent(pane, dir) {
+  const ev = pane.evt;
+  if (!ev || !ev.events.length) return;
+  ev.idx = ev.idx < 0 ? (dir > 0 ? 0 : ev.events.length - 1)
+                      : Math.min(ev.events.length - 1, Math.max(0, ev.idx + dir));
+  const e = ev.events[ev.idx];
+  const bars = pane.bars || [];
+  const i = bars.findIndex(b => b.time === e.time);
+  if (i >= 0) {
+    try { pane.chart.timeScale().setVisibleLogicalRange({from: i - 60, to: i + 25}); } catch {}
+    try { pane.chart.setCrosshairPosition(bars[i].close, e.time, pane.series); } catch {}
+  }
+  if (!ev.cardEl) {
+    ev.cardEl = document.createElement('div');
+    ev.cardEl.className = 'evt-card';
+    ev.cardEl.style.cssText = 'position:absolute;left:8px;bottom:34px;z-index:6;max-width:320px;'
+      + 'background:rgba(20,24,32,.92);color:#e6e9ef;border:1px solid #3a4150;border-radius:6px;'
+      + 'padding:6px 9px;font:12px/1.4 system-ui,sans-serif;pointer-events:none;';
+    pane.el.appendChild(ev.cardEl);
+  }
+  const st = EVENT_STYLE[e.kind] || EVENT_STYLE.N;
+  const esc = t => String(t || '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+  ev.cardEl.innerHTML =
+    `<div><b style="color:${st.color}">${st.text}</b> ${esc(e.session)} · ${ev.idx + 1}/${ev.events.length}</div>`
+    + `<div style="font-weight:600">${esc(e.label)}</div>`
+    + (e.note ? `<div style="opacity:.8">${esc(e.note)}</div>` : '')
+    + `<div>Day ${_pct(e.r1)} · 5 sessions ${_pct(e.r5)}</div>`
+    + `<div style="opacity:.75;font-size:11px">${esc(e.status)}</div>`
+    + (ev.missing.length ? `<div style="opacity:.6;font-size:11px">Not loaded: ${ev.missing.join(', ')}</div>` : '');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== '[' && e.key !== ']') return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  panes.forEach(pane => { if (pane && pane.evt) stepEvent(pane, e.key === ']' ? 1 : -1); });
+});
+
 // ── Reversal Calendar overlay ─────────────────────────────────────────────────
 // Backed by /api/reversal_events (which reads tools/reversal_calendar.db).
 // One marker per event, with a short glyph that fits in the marker bubble.
@@ -11505,6 +12304,88 @@ async function fetchRsData(pane, bars) {
 }
 
 // ── Data loader ───────────────────────────────────────────────────────────────
+// ── Dual pick replay (?replay=) ──────────────────────────────────────────────
+function setReplayBanner(p, idx) {
+  let el = p.el.querySelector('.replay-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'replay-banner';
+    el.style.cssText = 'position:absolute;left:8px;bottom:8px;z-index:20;pointer-events:none;' +
+      'background:rgba(20,22,28,0.85);color:#e6e6e6;border:1px solid #444;border-radius:4px;' +
+      'padding:3px 8px;font:11px/1.4 system-ui,sans-serif;max-width:70%';
+    if (getComputedStyle(p.el).position === 'static') p.el.style.position = 'relative';
+    p.el.appendChild(el);
+  }
+  const r = REPLAY;
+  el.innerHTML = idx === 0
+    ? `<b>BEFORE PICK · ${r.date}</b>${r.rank != null ? ` · rank #${r.rank}` : ''}` +
+      (r.label ? ` · ${r.label.replace(/[<>&]/g, '')}` : '') +
+      '<br>bars cut at the pick day · dashed: entry / stop / target'
+    : RPM.afterLegend(r);
+}
+
+// "← Back to Recommendation Audit": the replay opens in a new tab from the audit,
+// so closing it returns there unchanged; without an opener it navigates to the
+// audit page (RPM.backAction only ever allows a localhost URL).
+function addReplayBack() {
+  if (document.getElementById('replay-back')) return;
+  const act = RPM.backAction(REPLAY, !!(window.opener && !window.opener.closed));
+  if (!act) return;
+  const b = document.createElement('button');
+  b.id = 'replay-back';
+  b.textContent = '← Back to Recommendation Audit';
+  b.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:9999;' +
+    'background:#ffb020;color:#14161c;border:0;border-radius:4px;padding:4px 12px;' +
+    'font:600 12px system-ui,sans-serif;cursor:pointer';
+  b.onclick = () => {
+    const a = RPM.backAction(REPLAY, !!(window.opener && !window.opener.closed));
+    if (a && a.kind === 'close') { window.close(); if (!window.closed) location.href = REPLAY.back; }
+    else if (a) location.href = a.url;
+  };
+  document.body.appendChild(b);
+}
+
+async function applyReplay(p, idx) {
+  if (!REPLAY || !window.RPM || !p.series) return;
+  addReplayBack();
+  (p._rpLines || []).forEach(l => { try { p.series.removePriceLine(l); } catch {} });
+  (p._rpSeries || []).forEach(s => { try { p.chart.removeSeries(s); } catch {} });
+  p._rpLines = []; p._rpSeries = [];
+  const level = (price, title, color) => {
+    if (price > 0) p._rpLines.push(p.series.createPriceLine(
+      {price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title}));
+  };
+  level(REPLAY.stop, 'stop', '#f85149');
+  level(REPLAY.target, 'target', '#3fb950');
+  setReplayBanner(p, idx);
+  const n = p.bars.length;
+  if (idx === 0) {
+    level(REPLAY.entry, 'entry', '#ffb020');
+    p.chart.timeScale().setVisibleLogicalRange({from: Math.max(0, n - 60), to: n + 2});
+    return;
+  }
+  const entryBar = p.bars.find(b => b.time > REPLAY.cut);
+  setPaneMarkers(p, 'replay', RPM.markers(REPLAY, p.bars, RPM.volumeBreakdown(p.bars, REPLAY.cut)));
+  if (!entryBar) return;
+  level(entryBar.open, 'entry', '#ffb020');
+  const i0 = p.bars.indexOf(entryBar);
+  p.chart.timeScale().setVisibleLogicalRange({from: Math.max(0, i0 - 40), to: n + 2});
+  for (const [sym, color, title] of [['^CRSLDX', '#9e9e9e', 'NIFTY 500'],
+                                     [REPLAY.sector, '#4fc3f7', 'sector']]) {
+    if (!sym) continue;
+    try {
+      const res = await fetch(`${SERVER}/api/ohlcv?symbol=${encodeURIComponent(sym)}` +
+                              `&timeframe=1d&bars=${TF_BARS['1d'] || 300}`);
+      const line = RPM.rebase(((await res.json()).bars) || [], entryBar.time, entryBar.open);
+      if (!line.length || p.symbol !== panes[idx].symbol) continue;
+      const s = p.chart.addLineSeries({color, lineWidth: 1, lineStyle: 1, title,
+                                       priceLineVisible: false, lastValueVisible: false});
+      s.setData(line);
+      p._rpSeries.push(s);
+    } catch {}
+  }
+}
+
 async function loadData(idx) {
   const p = panes[idx];
   if (!p) return;
@@ -11521,7 +12402,10 @@ async function loadData(idx) {
     const res  = await fetch(url);
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const bars = data.bars || [];
+    // Replay: the before-pick pane keeps only bars on or before the pick day, so
+    // every indicator below is computed from what the desk could see then.
+    const bars = (REPLAY && idx === 0) ? RPM.cutBars(data.bars || [], REPLAY.cut)
+                                       : (data.bars || []);
 
     // Race guard: if the pane switched symbols/tf while we were fetching,
     // drop this response — otherwise a slow first-load (e.g. saved ADON.BO)
@@ -11607,7 +12491,9 @@ async function loadData(idx) {
       // different exchange is not — surface it.
       if (data.exchange_fallback) showToast(`⚠ ${data.exchange_fallback}`, 4500);
       updateTicker(idx, last.close, false);
+      if (REPLAY && idx <= 1) applyReplay(p, idx);
       ok = true;
+      if (p.tour) openTour(p);     // B-186: re-tour the new symbol/timeframe, never show the old one
     } else if (loader) {
       loader.textContent = `⚠ ${p.symbol} — no data`;
       loader.style.display = 'flex';
@@ -11732,6 +12618,7 @@ setInterval(async () => {
   for (let i = 0; i < panes.length; i++) {
     const p = panes[i];
     if (!p || !p.symbol) continue;
+    if (REPLAY && i === 0) continue;   // the before-pick pane is frozen at the pick day
     try {
       const r = await fetch(`${SERVER}/api/tick?symbol=${encodeURIComponent(p.symbol)}`);
       if (!r.ok) continue;
@@ -11750,6 +12637,7 @@ function wsSubscribe(idx) {
 function onCandleMsg(msg) {
   panes.forEach((p, i) => {
     if (p.symbol !== msg.symbol) return;
+    if (REPLAY && i === 0) return;   // never append live bars to the before-pick pane
     // Filter by timeframe too — otherwise a 1d tick lands on a 4h/1w pane and
     // series.update() writes a phantom bar off the pane's time grid, showing
     // up as a "mirrored duplicate" candle floating near current price.
@@ -11827,8 +12715,19 @@ cntSel.addEventListener('change', () => {
     cfg[k + 1] = Object.assign({}, cfg[k + 1] || {}, {symbol: s});
     if (tf) cfg[k + 1].tf = tf;
   });
+  if (REPLAY) {
+    // Both panes on the same stock, daily; EMA 20 on both, Event Markers (E = results)
+    // on the after-pick pane. The link sets ?layout=replay, so this never touches
+    // the standalone tool's saved layout.
+    [0, 1].forEach(k => {
+      const ind = new Set((cfg[k] && cfg[k].indicators) || []);
+      ind.add('ema20');
+      if (k === 1) ind.add('events');
+      cfg[k] = Object.assign({}, cfg[k] || {}, {symbol: sym, tf: '1d', indicators: [...ind]});
+    });
+  }
   localStorage.setItem(LS_PANES, JSON.stringify(cfg));
-  const n = parseInt(params.get('charts') || '', 10);
+  const n = REPLAY ? 2 : parseInt(params.get('charts') || '', 10);
   if (n >= 1 && n <= 8) { saveCount(n); cntSel.value = String(n); }
   document.title = `${display} — Trading Bramha`;
 })();

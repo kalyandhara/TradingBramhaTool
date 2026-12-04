@@ -42,6 +42,7 @@ import pandas as pd
 
 import backtest as bt
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 HORIZONS = (5, 10, 20, 60)
 STRIDE = 5
@@ -54,7 +55,7 @@ THIN = 30             # below this, directional-only (harness convention)
 # Raw per-run output. cache/, not the tools/ root: each pass writes ~6.5MB and the
 # repo .gitignore swallows *.json, so writing beside the source would pile up
 # invisibly. Same home as pmax_plan_study's cardinality cache.
-OUT_DIR = Path(__file__).resolve().parent / "cache" / "ob_rules"
+OUT_DIR = CACHE_ROOT / "ob_rules"
 
 
 # ── direction-aware plan simulation ──────────────────────────────────────────

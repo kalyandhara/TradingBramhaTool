@@ -41,9 +41,10 @@ import pandas as pd
 
 import nse_universe as nu
 import screener_pipeline as sp
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_OUT = HERE / "cache" / "svp_bars"
+DEFAULT_OUT = CACHE_ROOT / "svp_bars"
 DEFAULT_DAYS = 400
 
 #: Below this many daily bars the engine cannot build its retained window at any
@@ -125,7 +126,7 @@ def main() -> int:
     print(f"done: {res['ok']} written, {res['thin']} too thin, "
           f"{res['failed']} failed, of {res['total']}")
     print(f"next: node tools/svp_screen_runner.js --dir {args.out} "
-          f"--out tools/cache/svp_screen.csv")
+          f"--out \"{CACHE_ROOT / 'svp_screen.csv'}\"")
     return 0
 
 

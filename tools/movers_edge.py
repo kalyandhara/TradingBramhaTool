@@ -90,13 +90,14 @@ sys.path.insert(0, str(HERE))
 
 import backtest as bt
 import nse_universe as nu
+from cache_paths import CACHE_ROOT
 
 try:
     from scipy import stats as _scipy_stats
 except Exception:
     _scipy_stats = None
 
-CACHE = HERE / "cache" / "movers_edge"
+CACHE = CACHE_ROOT / "movers_edge"
 
 #: Horizons in trading days. 5 is the decision horizon (matches B-66 and the
 #: sentiment factor work, so results are comparable); the others describe.

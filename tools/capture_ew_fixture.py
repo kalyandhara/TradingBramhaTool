@@ -5,7 +5,7 @@ The test `test_elliott_wave.py::test_nifty_15m_oct_3_to_8_contains_a_down_wxy`
 pins the W-X-Y detector to the SweeGlu chart of 2026-10-08 (Nifty 50, 15m,
 Oct 3 -> Oct 8). It skips until this file exists:
 
-    tools/cache/fixtures/nifty_15m_2026-10-03_08.json
+    <cache>/fixtures/nifty_15m_2026-10-03_08.json
 
 Run once:   py -3 tools/capture_ew_fixture.py
 
@@ -18,8 +18,9 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
-OUT = Path(__file__).resolve().parent / "cache" / "fixtures" / "nifty_15m_2026-10-03_08.json"
+OUT = CACHE_ROOT / "fixtures" / "nifty_15m_2026-10-03_08.json"
 
 
 def main() -> int:

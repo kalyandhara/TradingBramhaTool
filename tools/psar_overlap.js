@@ -51,9 +51,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { CACHE_ROOT } = require('./cache_paths');
 
 const HERE = __dirname;
-const CACHE = path.join(HERE, 'cache', 'cardinality');
+const CACHE = path.join(CACHE_ROOT, 'cardinality');
 const TOLERANCES = [0, 1, 2, 3, 5, 10];
 
 require(path.join(HERE, 'psar.js'));

@@ -39,9 +39,10 @@ from pathlib import Path
 import numpy as np
 
 from gamma_regime_backtest import _rotation_p, A_GROUP, B_GROUP, SKIP_GROUP
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 
 #: The locked Phase-1 daily basket, identical to the composite's so the two
 #: findings are comparable bar-for-bar.

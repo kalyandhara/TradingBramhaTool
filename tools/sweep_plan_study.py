@@ -167,6 +167,7 @@ import pandas as pd
 import backtest as bt
 import scanner_templates as sc
 import screener_pipeline as sp
+from cache_paths import CACHE_ROOT
 
 HORIZON = 20          # bars, arm C's exit — B-41m's measured horizon
 ATR_K = 1.5           # arm B's stop multiple, pre-registered
@@ -307,7 +308,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="B-41p: pre-registered sweep-plan test")
     ap.add_argument("--symbols", nargs="*")
     ap.add_argument("--cache", type=Path,
-                    default=Path(__file__).resolve().parent / "cache" / "b41p_trades.csv")
+                    default=CACHE_ROOT / "b41p_trades.csv")
     ap.add_argument("--refresh", action="store_true", help="re-collect, ignoring cache")
     ap.add_argument("--walk-forward", action="store_true",
                     help="B-41w: arm C across 3 chronological windows")

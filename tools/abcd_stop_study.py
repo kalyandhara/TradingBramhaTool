@@ -28,6 +28,7 @@ import numpy as np
 
 import backtest as bt
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 BASE = "Harmonic Reversal (XABCD)"
 ARMS = {"A0": ("_B132 AB=CD card stop", None),
@@ -37,7 +38,7 @@ PANEL = (300, 500)            # nifty500 slice [300:500] — names 301-500
 DAYS = 1500
 ALPHA_ARM, ALPHA_OWN = 0.025, 0.05
 MIN_SYMBOLS, MIN_TRADES = 30, 150
-OUT = Path(__file__).resolve().parent / "cache" / "abcd_stop_study.json"
+OUT = CACHE_ROOT / "abcd_stop_study.json"
 
 _base_fn = sc.SCANNERS[BASE]["fn"]
 _memo: dict = {}
@@ -66,8 +67,12 @@ def _arm(k_atr: float | None):
     return fn
 
 
-for _tag, (_name, _k) in ARMS.items():
-    sc.SCANNERS[_name] = {**sc.SCANNERS[BASE], "fn": _arm(_k)}
+def _register_arms() -> None:
+    """Add the three arms to the live registry — from main() only. Done at import,
+    as it once was, every test session that imported this module carried three
+    `_B132 ...` scanners into test_scanner_plans' census check."""
+    for _name, _k in ARMS.values():
+        sc.SCANNERS[_name] = {**sc.SCANNERS[BASE], "fn": _arm(_k)}
 
 
 def _ttest(xs) -> tuple[float | None, float | None]:
@@ -87,6 +92,7 @@ def _pct(tr: dict) -> float:
 def main() -> int:
     import nse_universe as nu
     import screener_pipeline as sp
+    _register_arms()
     cache: dict = {}
 
     def fetch(s):

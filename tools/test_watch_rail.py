@@ -212,3 +212,114 @@ def test_rail_rows_drop_symbols_with_markup():
     assert [r["symbol"] for r in rows] == ["BAJAJ-AUTO", "M&M"]
     assert wr.is_safe_symbol("^NSEI") and wr.is_safe_symbol("MARINE.BO")
     assert not wr.is_safe_symbol("A B")
+
+
+# ── scan tables on Home: Volume Shockers, Institutional volume ───────────────
+_VS = [{"key": "multiple", "label": "Vol ×", "fmt": "x", "width": 52},
+       {"key": "sector", "label": "Sector", "fmt": "text", "width": 140}]
+
+
+def test_scan_rows_carry_extra_columns_and_are_json_safe():
+    import json
+    df = pd.DataFrame({"symbol": ["RAMKY", "AARTIDRUGS"], "close": [300.2, float("nan")],
+                       "chg_pct": [17.38, 11.35], "multiple": [9.3, float("nan")],
+                       "sector": ["Construction", None]})
+    rows = wr.scan_rows(df, _VS, close_col="close", pct_col="chg_pct",
+                        names={"RAMKY": "Ramky Infra"}, sparks={"RAMKY": [1.0, 2.0]})
+    assert [r["symbol"] for r in rows] == ["RAMKY", "AARTIDRUGS"]
+    assert rows[0]["name"] == "Ramky Infra" and rows[0]["spark"] == [1.0, 2.0]
+    assert rows[0]["extra"] == {"multiple": 9.3, "sector": "Construction"}
+    assert rows[1]["close"] is None and rows[1]["extra"] == {"multiple": None, "sector": None}
+    assert rows[0]["chart"] == "RAMKY.NS" and rows[0]["watched"] is None
+    json.dumps(rows, allow_nan=False)
+
+
+def test_scan_rows_drop_unsafe_symbols_and_tolerate_missing_columns():
+    df = pd.DataFrame({"symbol": ["A<b>", "TCS"], "close": [1.0, 2.0],
+                       "change_pct": [0.5, -1.0]})
+    rows = wr.scan_rows(df, _VS, close_col="close", pct_col="change_pct")
+    assert [r["symbol"] for r in rows] == ["TCS"]
+    assert rows[0]["day_pct"] == -1.0
+    assert rows[0]["extra"] == {"multiple": None, "sector": None}
+
+
+def test_scan_rows_reject_an_unknown_format():
+    import pytest
+    df = pd.DataFrame({"symbol": ["TCS"], "close": [1.0], "chg_pct": [0.0]})
+    with pytest.raises(ValueError):
+        wr.scan_rows(df, [{"key": "x", "label": "X", "fmt": "html"}],
+                     close_col="close", pct_col="chg_pct")
+
+
+def test_scan_rows_empty_frame_is_empty():
+    assert wr.scan_rows(None, _VS, close_col="close", pct_col="chg_pct") == []
+    assert wr.scan_rows(pd.DataFrame(), _VS, close_col="close", pct_col="chg_pct") == []
+
+
+# ── Stock Analyzer candidates panel ──────────────────────────────────────────
+def _hits():
+    return [{"symbol": "UTTAMSUGAR", "overall": None, "pattern_type": "20 EMA Base Setup"},
+            {"symbol": "CYIENT", "overall": 71, "pattern_type": "20 EMA Base Setup"},
+            {"symbol": "SYRMA", "overall": 88, "pattern_type": "20 EMA Base Setup"}]
+
+
+def test_candidates_rank_by_rating_with_unrated_last_and_one_header_pattern():
+    lists = wr.candidate_lists(_hits(), "20 EMA (2026-10-28)", None, None)
+    sc = lists[0]
+    assert sc["key"] == "scanner" and sc["count"] == 3
+    assert list(sc["df"]["symbol"]) == ["SYRMA", "CYIENT", "UTTAMSUGAR"]
+    assert sc["header"] == "20 EMA Base Setup" and sc["tag"] is False
+    assert [l["key"] for l in lists] == ["scanner"]          # empty lists omitted
+
+
+def test_candidates_tag_rows_when_notes_differ_and_dedupe_the_watchlist():
+    sent = {"source": "Volume Shockers · Darvas",
+            "items": [{"symbol": "CYIENT", "note": "9.3x vol"},
+                      {"symbol": "IGIL", "note": "5.5x vol"}]}
+    wl = pd.DataFrame({"symbol": ["SYRMA", "IGIL", "TCS"], "notes": ["", "", "core"]})
+    lists = {l["key"]: l for l in wr.candidate_lists(_hits(), "x", sent, wl)}
+    assert lists["sent"]["tag"] is True and lists["sent"]["header"] == "Volume Shockers · Darvas"
+    assert list(lists["sent"]["df"]["note"]) == ["9.3x vol", "5.5x vol"]
+    assert list(lists["watchlist"]["df"]["symbol"]) == ["TCS"]   # SYRMA, IGIL shown above
+
+
+def test_candidates_drop_unsafe_symbols_and_cap_the_scanner_list():
+    hits = [{"symbol": f"S{i}", "overall": i} for i in range(40)] + [{"symbol": "A<b>", "overall": 99}]
+    sc = wr.candidate_lists(hits, "x", None, None)[0]
+    assert sc["count"] == 30 and "A<b>" not in set(sc["df"]["symbol"])
+    assert sc["header"] == "x"                 # no pattern_type: the run name
+
+
+def test_candidate_frame_prices_from_stored_closes():
+    sc = wr.candidate_lists(_hits(), "x", None, None)[0]
+    f = wr.with_closes(sc["df"], {"SYRMA": (110.0, 100.0)})
+    assert f.loc[f.symbol == "SYRMA", "close"].item() == 110.0
+    assert math.isclose(f.loc[f.symbol == "SYRMA", "day_pct"].item(), 10.0)
+    assert math.isnan(f.loc[f.symbol == "CYIENT", "close"].item())
+
+
+# ── "What moved today" lenses and CPR: the rest of Home's stock tables ────────
+def test_trend_columns_keep_only_what_the_lens_has():
+    df = pd.DataFrame(columns=["symbol", "close", "from_high_pct", "from_low_pct",
+                               "range_high", "range_low", "sector"])
+    keys = [c["key"] for c in wr.trend_columns(df, "from_high_pct")]
+    assert keys == ["range_high", "range_low", "from_low_pct", "sector"]
+
+
+def test_trend_columns_keep_the_prev_session_labels_apart():
+    df = pd.DataFrame(columns=["symbol", "close", "chg_pct", "turnover_prev", "volume_prev"])
+    labels = [c["label"] for c in wr.trend_columns(df, "chg_pct")]
+    assert labels == ["Turnover ₹Cr (prev)", "Volume (prev)"]
+
+
+def test_every_table_column_uses_a_known_format():
+    assert {c["fmt"] for c in wr.TREND_COLUMNS + wr.CPR_COLUMNS} <= set(wr.SCAN_FORMATS)
+
+
+def test_cpr_rows_fill_the_rail_slots():
+    df = pd.DataFrame({"symbol": ["JYOTICNC"], "Close": [1004.4], "Chg %": [6.69],
+                       "RVOL": [3.16], "Bias": ["bullish"]})
+    r = wr.scan_rows(df, wr.CPR_COLUMNS, close_col="Close", pct_col="Chg %")[0]
+    assert (r["close"], r["day_pct"]) == (1004.4, 6.69)
+    assert r["extra"]["RVOL"] == 3.16 and r["extra"]["Bias"] == "bullish"
+    assert r["extra"]["Band"] is None

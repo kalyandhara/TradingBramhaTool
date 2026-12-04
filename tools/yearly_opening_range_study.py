@@ -4,7 +4,7 @@
 Runs the design in analyses/Yearly-Opening-Range-Pre-Registration.md.
 
 Implementation choices (stated here so they cannot drift):
-  PANEL     tools/cache/cardinality_deep/*_1d.json: 442 names, event years 2007-2026
+  PANEL     <cache>/cardinality_deep/*_1d.json: 442 names, event years 2007-2026
             (20 calendar years; early years are thinly populated). The by-year test
             therefore has up to 20 independent observations.
   A         event = first close outside the January range (calendar_anchor).
@@ -35,8 +35,9 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import calendar_anchor as ca  # noqa: E402
+from cache_paths import CACHE_ROOT
 
-DEEP = HERE / "cache" / "cardinality_deep"
+DEEP = CACHE_ROOT / "cardinality_deep"
 HORIZONS = (20, 60, 120)
 PRIMARY = 60
 HOLD_K = 10
@@ -191,7 +192,7 @@ def main() -> int:
               f"({sum(d>0 for d in diffs)}/{yn} yrs +) {st}")
         res[f"C_h{h}"] = dict(held=len(hd), failed=len(fl), byyear_diff=ym, p=yp)
 
-    out = HERE / "cache" / "yearly_opening_range_study.json"
+    out = CACHE_ROOT / "yearly_opening_range_study.json"
     out.write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
     return 0
 

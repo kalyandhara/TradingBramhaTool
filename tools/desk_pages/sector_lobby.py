@@ -21,6 +21,7 @@ from pathlib import Path
 import fld_confluence as fc
 import sector_lobby as sl
 import symbol_directory as symdir
+from cache_paths import CACHE_ROOT
 
 _log = logging.getLogger(__name__)
 _MARKER = "sl-pill-marker"
@@ -430,7 +431,7 @@ def render() -> None:
 
     # Real links, not buttons: left-click opens in this tab, and the browser's
     # own right-click menu offers "Open link in new tab". Routed by the
-    # ?nav=analyze / ?nav=predict deep-link handler in dashboard_app.py.
+    # ?nav=analyze deep-link handler in dashboard_app.py.
     st.markdown(sl.opener_links(active), unsafe_allow_html=True)
 
     # ── Whole lobby at a glance ───────────────────────────────────────────────
@@ -450,7 +451,7 @@ def render() -> None:
                                      "From 52W high %", "P/E", "EPS", "OPM %")})
         st.caption("Membership comes from the same industry resolution as the Stock "
                    "Analyzer's peer table, without its 12-name cap. Pin or exclude "
-                   "names per group in `tools/cache/lobby_overrides.json`, e.g. "
+                   f"names per group in `{CACHE_ROOT / 'lobby_overrides.json'}`, e.g. "
                    '`{"Aerospace & Defense": {"pin": ["AZAD"], "exclude": []}}`.')
 
     _calibration_panel(frames, lob["label"] or anchor)

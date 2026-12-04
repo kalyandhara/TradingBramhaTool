@@ -210,7 +210,17 @@ def fetch_bhavcopy_frame(date=None) -> "pd.DataFrame | None":
     if df is None:
         log.warning("Bhavcopy: could not download any recent file.")
         return None
+    return _normalise_bhav(df)
 
+
+def _normalise_bhav(df: "pd.DataFrame") -> "pd.DataFrame | None":
+    """Sniff a raw bhavcopy's columns into the normalised EQ frame.
+
+    Split out of `fetch_bhavcopy_frame` so the sniffing is testable offline.
+    `open/high/low` were added for the pre-open gap outcomes (2026-11-30); they
+    are NaN when a layout lacks them, never 0.
+    """
+    df = df.copy()
     df.columns = [c.strip().upper() for c in df.columns]
 
     def _pick(*exact, contains=()):
@@ -231,6 +241,9 @@ def fetch_bhavcopy_frame(date=None) -> "pd.DataFrame | None":
     close_col = _pick("CLSPRIC", "CLOSE", contains=("CLSPRIC",))
     prev_col = _pick("PRVSCLSGPRIC", "PREVCLOSE", contains=("PRVSCLSG",))
     date_col = _pick("TRADDT", "BIZDT", contains=("TRADDT",))
+    open_col = _pick("OPNPRIC", "OPEN_PRICE", "OPEN", contains=("OPNPRIC",))
+    high_col = _pick("HGHPRIC", "HIGH_PRICE", "HIGH", contains=("HGHPRIC",))
+    low_col = _pick("LWPRIC", "LOW_PRICE", "LOW", contains=("LWPRIC",))
 
     if sym_col is None or (val_col is None and qty_col is None):
         log.warning("Bhavcopy: could not identify required columns: %s",
@@ -258,6 +271,9 @@ def fetch_bhavcopy_frame(date=None) -> "pd.DataFrame | None":
         "prev_close": (pd.to_numeric(df[prev_col], errors="coerce")
                        if prev_col else pd.NA),
         "trade_date": (df[date_col].astype(str) if date_col else None),
+        "open":     (pd.to_numeric(df[open_col], errors="coerce") if open_col else float("nan")),
+        "high":     (pd.to_numeric(df[high_col], errors="coerce") if high_col else float("nan")),
+        "low":      (pd.to_numeric(df[low_col], errors="coerce") if low_col else float("nan")),
     }).dropna(subset=["turnover"])
     out.attrs["turnover_is_qty"] = turnover_is_qty
     return out.reset_index(drop=True)

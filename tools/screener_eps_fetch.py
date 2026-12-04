@@ -22,7 +22,7 @@ Usage
 
 Courtesy: 2s+ between requests, backs off on 429, stops after 3 consecutive
 failures (an expired login looks like repeated redirects and hammering helps no one).
-Output: tools/cache/screener_eps/<SYMBOL>.json
+Output: <cache>/screener_eps/<SYMBOL>.json
   {symbol, basis: "consolidated"|"standalone"|"unknown", fetched, periods:
    [{period_end, eps, sales, net_profit}], ttm: {...}|null}
 Basis matters: consolidated and standalone EPS are different series. The page
@@ -38,10 +38,11 @@ import re
 import sys
 import time
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "cache" / "screener_eps"
-N500 = HERE / "cache" / "nse_nifty500_constituents.json"
+OUT = CACHE_ROOT / "screener_eps"
+N500 = CACHE_ROOT / "nse_nifty500_constituents.json"
 BASE = "https://www.screener.in"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
            "Accept": "text/html,application/xhtml+xml"}

@@ -19,12 +19,13 @@ import numpy as np
 import pandas as pd
 
 import crt_sweep_overlap as ov
+from cache_paths import CACHE_ROOT
 
 WAIT = 5
 PIVOT = 5
 HORIZONS = (10, 20, 60)
 PRIMARY = 20
-CACHE = Path(__file__).resolve().parent / "cache"
+CACHE = CACHE_ROOT
 OUT = CACHE / "sweep_confirm_study.json"
 
 

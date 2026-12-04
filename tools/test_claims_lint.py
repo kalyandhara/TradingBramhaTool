@@ -320,7 +320,7 @@ def test_a_count_that_matches_the_registry_is_silent(counted):
 
 
 def test_two_claims_on_one_line_are_both_reported(counted):
-    """`_dedupe` keys on (file, line) and would drop the second. "25 pages across
+    """`_dedupe` keys on (file, line) and would drop the second. "N pages across
     5 sidebar groups" is two independent facts that can drift independently."""
     rows = cl._scan_count_claims([counted])
     on_note = [r for r in rows if "page(s)" in r[2] or "group(s)" in r[2]]
@@ -360,8 +360,14 @@ def test_the_registry_counts_parse_without_importing_the_modules():
     # does not vote).
     # 50 -> 54 between 2026-09-20 and 2026-10-12 without this pin moving.
     # 54 -> 56 on 2026-10-12 (Qullamaggie Breakout + Episodic Pivot).
-    assert cl._count_symbol("scanner_templates.py", "SCANNERS", "dict_keys") == 56
+    # 56 -> 57 on 2026-10-23 (B-182 Bull Trap, a Risk flag).
+    # 57 -> 58 on 2026-11-03 (B-203 Failed Breakdown, screen-only until measured).
+    assert cl._count_symbol("scanner_templates.py", "SCANNERS", "dict_keys") == 58
     assert cl._count_symbol("dashboard_app.py", "PAGE_GROUPS", "dict_keys") == 5
+    # 25 -> 26 on 2026-10-22 (A2 added Recommendation Audit under Portfolio & Risk).
+    # 26 -> 25 on 2026-10-25 (f39c0c4 merged Predictive Analysis into Stock Analyzer).
+    # 25 -> 26 on 2026-11-22 (Market Health added under Market Intel).
+    # 26 -> 25 on 2026-11-29 (Other Screeners removed from Screening).
     assert cl._count_symbol("dashboard_app.py", "PAGE_GROUPS",
                             "sum_of_list_values") == 25
 

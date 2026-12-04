@@ -39,9 +39,10 @@ import requests
 
 import nse_oi_momentum as oim
 import pcr
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache" / "pcr"
+CACHE_DIR = CACHE_ROOT / "pcr"
 CACHE = CACHE_DIR / "nifty_index_pcr.csv"
 
 #: NSE serves a trading holiday as an HTML error page rather than a 404, which

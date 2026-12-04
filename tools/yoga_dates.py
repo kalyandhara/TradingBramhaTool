@@ -44,11 +44,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import requests
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-CACHE_DIR = HERE / "cache" / "yoga"
+CACHE_DIR = CACHE_ROOT / "yoga"
 CACHE_TTL_SECONDS = 30 * 24 * 3600
 
 # Maps internal yoga key → (kind, URL path, display name).

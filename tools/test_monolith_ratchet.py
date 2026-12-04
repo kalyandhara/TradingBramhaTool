@@ -30,7 +30,7 @@ import pytest
 APP = pathlib.Path(__file__).resolve().parent / "dashboard_app.py"
 
 #: Measured 2026-09-16. Lower these when work lands; never raise them silently.
-MAX_LINES = 11_900          # actual 11,851 — B-179 Home terminal layout (2026-10-18)
+MAX_LINES = 11_430          # actual 11,409 — B-87r Delete Funnel extraction (2026-11-29)
 MAX_SILENT_HANDLERS = 12    # actual 12 — peer comparison continue handler from PA replication
 # 320 -> 324 on 2026-09-18 for the two Home strips (index charts, breadth bars),
 # each an import plus one call site while the real code went into its own module.
@@ -41,7 +41,7 @@ MAX_SILENT_HANDLERS = 12    # actual 12 — peer comparison continue handler fro
 # the next page removes its `if current_page == "..."` block and adds nothing,
 # taking this number to 324, then 323, then 322 — the ratchet now falls with
 # each extraction instead of creeping up, which is what B-87 installed it for.
-MAX_MODULE_STATEMENTS = 304  # actual 304 — B-179 Home terminal layout (2026-10-18)
+MAX_MODULE_STATEMENTS = 303  # actual 303 — PA merge shim folded (2026-10-26)
 MAX_RAW_HTML_RENDERS = 82  # actual 82 — B-179 Home terminal layout (2026-10-18)
 
 

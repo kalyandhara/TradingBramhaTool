@@ -15,7 +15,7 @@ sliced out by brace-matching and run in node. If that slice ever fails to find t
 function, the test FAILS rather than skipping — a parity test that silently stops
 running is worse than no test.
 
-Requires `node` and the cached bars in tools/cache/backtest/. Skips per-symbol
+Requires `node` and the cached bars in <cache>/backtest/. Skips per-symbol
 without them.
 """
 
@@ -30,9 +30,10 @@ from pathlib import Path
 import pandas as pd
 
 import scanner_templates as sc
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 DASH = HERE / "chart_dashboard.html"
 
 SYMBOLS = ["RELIANCE.NS_1d", "HAL.NS_1d", "_NSEI_1d", "TCS.NS_1d", "INFY.NS_1d"]

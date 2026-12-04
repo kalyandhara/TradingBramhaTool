@@ -16,10 +16,11 @@ import pandas as pd
 import pytest
 
 import simple_volume as sv
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
 JS_MOD = str(HERE / "simple_volume.js").replace("\\", "/")
-CACHE = HERE / "cache" / "backtest"
+CACHE = CACHE_ROOT / "backtest"
 
 SYMBOLS = ["RELIANCE.NS_1d", "HAL.NS_1d", "TCS.NS_1d", "INFY.NS_1d", "BEL.NS_1d"]
 

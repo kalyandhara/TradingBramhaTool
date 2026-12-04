@@ -53,7 +53,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 #:                   write-up. That is the same disease as a stale claim seen from
 #:                   the other side -- a measurement that left no trace -- and it is
 #:                   better surfaced as a labelled state than hidden by a guess.
-VERDICTS = ("POSITIVE", "NEGATIVE", "NULL", "INCONCLUSIVE", "MIXED", "UNRECORDED")
+VERDICTS = (
+    "POSITIVE", "NEGATIVE", "NULL", "INCONCLUSIVE", "MIXED", "UNRECORDED",
+    # Plan-odds family (B-183 series): these are plan-geometry outcomes, not
+    # signal-edge verdicts; they describe the shape of the plan, not the signal.
+    "GEOMETRY_DEFECT",  # stop / R:R geometry is structurally invalid
+    "BEATS",            # plan beats its own baseline significantly
+    "BELOW",            # plan falls below baseline significantly
+    "AT BASELINE",      # plan sits at baseline — no edge, no defect
+)
 
 #: item     — the backlog anchor (B-xx), the authoritative write-up
 #: tool     — the bespoke study file, or None when it ran through the shared harness
@@ -567,6 +575,17 @@ STUDIES: tuple[dict, ...] = (
                      "Tier unchanged -- owner's call."),
     },
     {
+        "item": "B-132r2", "tool": "harmonic_tier_recheck.py", "date": "2026-10-21",
+        "source": "analyses/ABCD-Stop-Study",
+        "subjects": ("Harmonic Reversal (XABCD)",),
+        "verdict": "MIXED",
+        "headline": ("second re-run of B-129r's promotion check (rule fixed 2026-10-14, run "
+                     "on/after 2026-10-21). R0 PASS (n=109, +1.13%). P: 2,359 signals / 281 "
+                     "symbols, @20d +0.54% windows +0.40/+0.13/+0.97, clustered p=0.0235, "
+                     "plan +0.043R. Condition 3 FAILS: 10d window 1 = 0.0 (not > 0); 60d "
+                     "window 2 = -0.94. Rule: STAYS WEAK. Not re-checked on calendar drift alone."),
+    },
+    {
         "item": "B-95", "tool": "participant_oi_study.py", "date": "2026-10-15",
         "source": "analyses/FII-Short-Squeeze-Study",
         "subjects": ("FII index-futures extreme short",),
@@ -640,6 +659,238 @@ STUDIES: tuple[dict, ...] = (
         "headline": ("pre-registered, purged + embargoed walk-forward, 33 monthly test dates: "
                      "8-feature GBM IC 0.030 vs RS 0.019, difference +0.012 (p 0.59); LOGIT "
                      "-0.002 (p 0.94). Nothing learnable beyond RS; no model ships."),
+    },
+    {
+        "item": "B-182", "tool": "bull_trap_study.py", "date": "2026-10-23",
+        "source": "analyses/Bull-Trap-Detector",
+        "subjects": ("Bull Trap",),
+        "verdict": "INCONCLUSIVE",
+        "headline": ("pre-registered, 258 names: TOO FEW -- 55 full traps on 49 names, "
+                     "+0.03% @20d (p 0.98); plain failed breakouts (3,563) +0.11% "
+                     "(p 0.47), no negative edge even when powered."),
+    },
+    {
+        "item": "B-184", "tool": "event_study.py", "date": "2026-10-26",
+        "source": "analyses/Policy-Event-Study-Result",
+        # Component labels, not scanners: the study measures calendar events.
+        "subjects": ("budget day sector dispersion", "rbi mpc day"),
+        "verdict": "MIXED",
+        "headline": ("pre-registered: Budget days re-sort sectors -- dispersion 1.65x a "
+                     "normal day, Holm p 0.0008, both halves; budget |NIFTY| 1.35x p 0.10 "
+                     "(not established). MPC decision days ordinary: 1.03x / 0.94x, "
+                     "cut-vs-hike basket p 0.71."),
+    },
+    {
+        "item": "B-186a", "tool": "sweep_reconcile_study.py", "date": "2026-10-27",
+        "source": "analyses/Sweep-Reconciliation-Result",
+        # A diagnosis between two measurements, not a new edge test.
+        "subjects": ("liquidity sweep tour window",),
+        "verdict": "MIXED",
+        "headline": ("pre-registered six-step ladder: B-41m reproduces (+0.54% net); the "
+                     "tour's 260-bar detection window is the cause (-0.78 pp), turning "
+                     "+0.48% into -0.31%."),
+    },
+    {
+        "item": "B-186d", "tool": "sweep_full_window_study.py", "date": "2026-10-27",
+        "source": "analyses/Sweep-Full-Window-Result",
+        "subjects": ("liquidity sweep tour card full window",),
+        "verdict": "NULL",
+        "headline": ("pre-registered: full-window sweep card ORDINARY on the unseen panel "
+                     "(+0.34% @20d, p 0.35) and the main (+0.48%, p 0.10)."),
+    },
+    {
+        "item": "B-183", "tool": "plan_baseline_study.py", "date": "2026-11-03",
+        "source": "analyses/Plan-Odds-Baseline-Measured",
+        "subjects": ("plan-odds no-edge baseline",),
+        "verdict": "MIXED",
+        "headline": ("amended zero-drift re-run: 8 BEATS (4 robust: Flag & Pole, Rounding "
+                     "Bottom, Bullish CHoCH, %R Bottoming), 11 AT, 2 BELOW; first run "
+                     "failed its placebo; gate passed on p only, main placebo +0.04R."),
+    },
+    {
+        "item": "B-183c", "tool": "plan_baseline_study.py", "date": "2026-11-03",
+        "source": "analyses/Plan-Odds-Baseline-Robust",
+        "subjects": ("plan-odds no-edge baseline, robust",),
+        "verdict": "MIXED",
+        "headline": ("d clipped at 3R, strict gate passed (+0.001R, p 0.89): 8 BEATS, 8 AT, "
+                     "6 BELOW, 1 THIN; Rounding Bottom fell to AT; 14 card lines, on the "
+                     "plan's levels, not the signal."),
+    },
+    {
+        "item": "B-183a", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("RSI Divergence Bull plan geometry",),
+        "verdict": "GEOMETRY_DEFECT",
+        "headline": ("Stop formula inverted: fib_618 − 0.3×ATR sits 38.2% above the second "
+                     "pivot low; only late-entry cases (price past fib_618) produce valid "
+                     "plans — 737 trades, entry spent. Fallback stop = price2 − 0.5×ATR is "
+                     "correct. Filed B-183f to pre-register fix and re-run."),
+    },
+    {
+        "item": "B-183i", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("Liquidity Sweep plan geometry — wider stop",),
+        "verdict": "BEATS",
+        "headline": ("Wider stop wick_low−1.5×ATR on fresh panel (nifty500[300:500]): "
+                     "mean_d +0.126R (p 0.0008, thirds [+0.207, +0.019, −0.038], 2/3 positive). "
+                     "noise_stop_share 30.0% (was 64.9%). mean_exp_r −0.018R (near-zero). "
+                     "The −0.09R BELOW in B-183c was stop-driven; wider stop unlocks the edge. "
+                     "B-41p pre-registered this arm (no-stop +0.504R); a stopped arm at "
+                     "wick_low−1.5×ATR gives +0.126R per-symbol — a tractable compromise."),
+    },
+    {
+        "item": "B-183h", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("Support Breakdown plan geometry — wider stop",),
+        "verdict": "BELOW",
+        "headline": ("Wider stop bk_level+ATR on fresh panel (nifty500[300:500]): "
+                     "mean_d −0.082R (p 7.1e-7, thirds all negative). "
+                     "noise_stop_share 24.8% (was 80.7%). mean_exp_r −0.101R (geometry still "
+                     "negative — stop widening not sufficient). realised_target_rate 3.8% vs "
+                     "p_target 5.0%. The signal itself selects into continued moves against "
+                     "the short; no stop geometry fix resolves this."),
+    },
+    {
+        "item": "B-183f", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("RSI Divergence Bull plan geometry — corrected stop",),
+        "verdict": "AT BASELINE",
+        "headline": ("Corrected stop price2−0.5×ATR on fresh panel (nifty500[300:500]): "
+                     "mean_d +0.005R (p 0.89, thirds sign-unstable). noise_stop_share 4.3%. "
+                     "realised_target_rate 51.0% ≈ baseline 50.3%. The −0.22R BELOW in "
+                     "B-183c was entirely the inverted fib stop geometry."),
+    },
+    {
+        "item": "B-183g", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("Mean Reversion (Connors RSI2) plan geometry — wider stop",),
+        "verdict": "AT BASELINE",
+        "headline": ("Wider stop entry−2×ATR on fresh panel (nifty500[300:500]): "
+                     "mean_d +0.056R (p 0.44, 178 trades, 111 symbols). noise_stop_share 0.6% "
+                     "(was 79.1% with session_low×0.995). mean_exp_r −0.015R (near-zero). "
+                     "The −0.406R BELOW in B-183c was entirely the tight-stop distortion."),
+    },
+    {
+        "item": "B-183e", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("Support Breakdown plan geometry", "Inverted Flag & Pole plan geometry"),
+        "verdict": "GEOMETRY_DEFECT",
+        "headline": ("Support Breakdown: noise_stop_share 80.7%; stop at bk_level×1.005 is "
+                     "inside routine-bounce range (scanner fires on a retest, so stop is just "
+                     "above the trigger); mean_exp_r −0.308R (plan itself is bad). "
+                     "Inverted Flag & Pole: noise_stop_share 90.6%; B-92 measured INVERTED "
+                     "signal (+1.33% above baseline); tight stop compounds the inversion. "
+                     "No geometry fix rescues an inverted signal."),
+    },
+    {
+        "item": "B-183d", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("Liquidity Sweep plan geometry", "VWAP Mean Reversion plan geometry"),
+        "verdict": "GEOMETRY_DEFECT",
+        "headline": ("Liquidity Sweep: mean_exp_r +0.636R (plan should earn +0.636R by "
+                     "construction) but signal earns −0.506R; noise_stop_share 64.9%; "
+                     "stop at wick_low destroys expectation — B-41p already measured this. "
+                     "VWAP MR: mean_exp_r −0.132R (R:R < 1 by construction); signal excess "
+                     "−0.156R is signal quality (B-40m NULL), not geometry."),
+    },
+    {
+        "item": "B-183b", "tool": "plan_baseline_study.py", "date": "2026-11-19",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("Mean Reversion (Connors RSI2) plan geometry",),
+        "verdict": "GEOMETRY_DEFECT",
+        "headline": ("Stop = session_low × 0.995 is inside normal noise: noise_stop_share "
+                     "79.1% (B-183c), B-8 measured 68.1% stop-out rate on the same formula. "
+                     "Mean_d −0.406R; realised_target_rate 14.1% vs mean_p_target 18.2% — "
+                     "stop fires before target is reached. Fix candidate: entry − 2×ATR "
+                     "(B-8: cost nothing measurable). Filed B-183g to pre-register."),
+    },
+    {
+        "item": "B-203", "tool": "failed_breakdown_study.py", "date": "2026-11-03",
+        "source": "analyses/Failed-Breakdown-Sweep",
+        "subjects": ("Failed Breakdown (2-bar sweep)",),
+        "verdict": "NULL",
+        "headline": ("pre-registered, 258 names: two-candle failed breakdown +0.17% @20d "
+                     "(p 0.32, 3,674); equal-lows pool +0.46% (p 0.15, 1,468); neither "
+                     "window-stable. Same-panel one-candle sweep +2.43% @60d (p 0.003)."),
+    },
+    {
+        "item": "B-204", "tool": "cycle_window_study.py", "date": "2026-11-21",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("cycle trough window hit rate",),
+        "verdict": "NULL",
+        "headline": ("pre-registered; 56,632 events, 458 symbols, daily: hit rate 55.8% "
+                     "vs baseline 55.3%, +0.50 pts, CI [+0.23, +0.80]. Passes the "
+                     "pre-registered rule but the edge is too small to use as a signal. "
+                     "Cycle length measured was ~7 daily bars, not the 55-day reference."),
+    },
+    {
+        "item": "B-205", "tool": "breakeven_exit_study.py", "date": "2026-11-25",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("breakeven:k exit arm",),
+        "verdict": "NULL",
+        "headline": ("pre-registered; LuxAlgo step 3: 6 comparisons (2 setups × 3 k), "
+                     "Bonferroni alpha=0.0083. ALL NO DIFFERENCE: Falling Wedge "
+                     "breakeven:1 dR=−0.1084 p=0.0105, :1.5 dR=−0.0619 p=0.1185, "
+                     ":2 dR=−0.0582 p=0.1216; Harmonic :1 dR=−0.0108 p=0.5417, "
+                     ":1.5 dR=+0.0184 p=0.2951, :2 dR=+0.0225 p=0.1916. "
+                     "Ratchet neither improves nor degrades outcomes; prior 'no difference' confirmed."),
+    },
+    {
+        "item": "B-206", "tool": "disaster_stop_study.py", "date": "2026-11-25",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("disaster stop on Liquidity Sweep arm C",),
+        "verdict": "BEATS",
+        "headline": ("pre-registered; LuxAlgo step 5: all 3 floors preserve arm C's edge — "
+                     "D2 mean +0.193R CI [+0.056, +0.355] vs C +0.209R, D3 +0.200R CI "
+                     "[+0.058, +0.353], D4 +0.208R CI [+0.068, +0.363]. All within 0.10R "
+                     "of C with CI excluding 0. Prior said D2 fails; D2 passes. "
+                     "A floor at 2× shipped_risk is compatible with the LS arm C edge."),
+    },
+    {
+        "item": "B-207", "tool": "target_anchor_study.py", "date": "2026-11-25",
+        "source": "analyses/Open-Backlog",
+        "subjects": ("target-anchor type vs reach rate",),
+        "verdict": "MIXED",
+        "headline": ("pre-registered; LuxAlgo step 6: 2 setups × Bonferroni z-test. "
+                     "FW SD_1R TAG PREDICTIVE n=74 rate=59.5% vs base=42.6%; "
+                     "Harmonic DAY_HIGH TAG PREDICTIVE n=236 rate=72.0% vs base=60.8%; "
+                     "Harmonic SD_2R TAG DESTRUCTIVE n=48 rate=25.0% vs base=60.8%. "
+                     "Prior 'no difference' wrong — SD_1R and DAY_HIGH targets reach "
+                     "more often; SD_2R (2× move target on Harmonic) rarely reached. "
+                     "Licenses noting tag type in plan scoreboard."),
+    },
+    {
+        "item": "B-208", "tool": "counterfactual_entry_study.py", "date": "2026-11-27",
+        "source": "reports/audit/counterfactual_study_report.md",
+        "subjects": ("recommendation-audit entry timing",),
+        "verdict": "NULL",
+        "headline": ("EXPLORATORY, not pre-registered (the pre-registered B-208 design is "
+                     "on file, unrun). 559 picks: entry delayed 1/2/3/5 sessions ≈ next "
+                     "open (+1.30 to +1.52 pts vs +1.40 excess); pullback to the 20 EMA "
+                     "worse (+0.65 on 283 picks, stop hit 23% vs 16%). t counts picks, "
+                     "not entry weeks."),
+    },
+    {
+        "item": "RA-roadmap #5", "tool": "sector_rotation_study.py", "date": "2026-11-27",
+        "source": "reports/audit/sector_rotation_study_report.md",
+        "subjects": ("recommendation-audit sector RS at pick",),
+        "verdict": "INCONCLUSIVE",
+        "headline": ("EXPLORATORY, not pre-registered. 806 picks by sector 20-session excess "
+                     "vs NIFTY 500 at the pick, in quartiles: weakest quartile had the "
+                     "highest mean 21d excess (+2.37) and the highest failure rate (44%); "
+                     "strongest the reverse. Includes immature picks; a lead only."),
+    },
+    {
+        "item": "RA-roadmap #2", "tool": "pick_day_warning_study.py", "date": "2026-11-27",
+        "source": "reports/audit/pick_day_warning_study_report.md",
+        "subjects": ("recommendation-audit pick-day warnings",),
+        "verdict": "INCONCLUSIVE",
+        "headline": ("EXPLORATORY, not pre-registered; its own flag definitions, not the "
+                     "stored warn_* columns. 806 picks (includes immature): chased >10% "
+                     "above EMA20 failed 37.6% vs 30.6%, excess -1.43 vs +2.19; high ATR "
+                     "failed less (27.9% vs 33.0%); pick-day volume < 0.7x median failed "
+                     "more (39.3% vs 30.7%) but had higher excess. The Lessons tab's "
+                     "pick-day lifts (2026-11-28) supersede it as the live view."),
     },
 )
 

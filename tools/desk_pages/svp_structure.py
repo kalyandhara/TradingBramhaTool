@@ -19,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 import report_style as rs
+from cache_paths import CACHE_ROOT
 
 
 def render() -> None:
@@ -56,12 +57,12 @@ def render() -> None:
             tone="warn"),
         unsafe_allow_html=True)
 
-    _svp_csv = Path(__file__).resolve().parent.parent / "cache" / "svp_screen.csv"
+    _svp_csv = CACHE_ROOT / "svp_screen.csv"
     if not _svp_csv.exists():
         st.info("No screen file yet. Build one with:")
         st.code("py -3 tools/svp_universe_export.py --index nifty500\n"
-                "node tools/svp_screen_runner.js --dir tools/cache/svp_bars "
-                "--out tools/cache/svp_screen.csv",
+                f"node tools/svp_screen_runner.js --dir \"{CACHE_ROOT / 'svp_bars'}\" "
+                f"--out \"{_svp_csv}\"",
                 language="bash")
     else:
         _svp = pd.read_csv(_svp_csv)

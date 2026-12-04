@@ -27,12 +27,13 @@ import screener_pipeline as sp
 import scanner_templates as sc
 from opportunity_daily import _FetchRouter
 import portfolio_db as db
+from cache_paths import CACHE_ROOT
 
 log = logging.getLogger("scanner_batch")
 
 DEFAULT_DAYS = 400
 DEFAULT_TOP_N = 300
-CACHE_DIR = Path(__file__).resolve().parent / "cache"
+CACHE_DIR = CACHE_ROOT
 REPORTS_DIR = Path(__file__).resolve().parent / "reports" / "batch"
 
 

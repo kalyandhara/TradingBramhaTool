@@ -46,9 +46,10 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / "cache" / "cardinality"
+CACHE = CACHE_ROOT / "cardinality"
 
 #: renko.js needs warmup + atrPeriod + 5 bars before its first brick. Same floor
 #: as the B-43 harness so the flips are drawn from comparably seasoned series.

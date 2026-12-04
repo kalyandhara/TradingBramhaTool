@@ -43,9 +43,10 @@ sys.path.insert(0, str(HERE))
 import fundamental_score as fs             # noqa: E402
 import fundamentals_deep as fdeep          # noqa: E402
 import stock_council as council            # noqa: E402
+from cache_paths import CACHE_ROOT
 
-OUT = HERE / "cache" / "band_calibration.json"
-UNIVERSE = HERE / "cache" / "nse_nifty500_constituents.json"
+OUT = CACHE_ROOT / "band_calibration.json"
+UNIVERSE = CACHE_ROOT / "nse_nifty500_constituents.json"
 PCTS = (5, 10, 25, 40, 50, 60, 75, 90, 95)
 
 #: Metric -> is a LOWER value better? Determines which way the curve runs.

@@ -21,9 +21,10 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OUT_DIR = HERE / "cache" / "backtest"
+OUT_DIR = CACHE_ROOT / "backtest"
 
 # Locked pre-registration baskets (see design page).
 PRIMARY_DAILY = ["^NSEI", "^NSEBANK", "RELIANCE.NS", "TCS.NS",

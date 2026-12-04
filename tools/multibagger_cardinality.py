@@ -15,8 +15,8 @@ could not have answered anything. B-73's own text applies the same rule to the S
 ask: *"first deliverable is a DATA probe, not a screen."* Phase 0 earns it too.
 
 ── What the screen actually is ──────────────────────────────────────────────────
-`multibagger_candidates.QUERY` is a LIVE screener.in query behind a session
-cookie, returning today's snapshot only. It stores no history, so there is nothing
+`multibagger_candidates.QUERY` (module deleted 2026-11-29) was a LIVE screener.in
+query behind a session cookie, returning today's snapshot only. It stores no history, so there is nothing
 to replay — the screen has to be RECONSTRUCTED point-in-time before it can be
 scored, and this module counts whether that reconstruction has enough left in it
 to be worth running.
@@ -60,10 +60,11 @@ from pathlib import Path
 import numpy as np
 
 import point_in_time_quality as pit
+from cache_paths import CACHE_ROOT
 
 HERE = Path(__file__).resolve().parent
-OWN = HERE / "cache" / "ownership"
-BARS = HERE / "cache" / "cardinality"
+OWN = CACHE_ROOT / "ownership"
+BARS = CACHE_ROOT / "cardinality"
 
 CR = 1e7                 # one crore, in rupees
 MCAP_MAX_CR = 20_000.0   # the screen's ceiling
@@ -151,7 +152,7 @@ def probe(mcap_max: float = MCAP_MAX_CR, verbose: bool = True,
     own_syms = {os.path.basename(f)[:-5] for f in glob.glob(str(OWN / "*.json"))}
     bar_syms = {os.path.basename(f)[:-8] for f in glob.glob(str(BARS / "*_1d.json"))}
     pit_syms = {os.path.basename(f)[:-5]
-                for f in glob.glob(str(HERE / "cache" / "pit_quality" / "*.json"))}
+                for f in glob.glob(str(CACHE_ROOT / "pit_quality" / "*.json"))}
     universe = sorted(own_syms & bar_syms & pit_syms)
     if only:
         universe = [s for s in universe if s in {x.upper() for x in only}]
@@ -297,7 +298,7 @@ def main() -> None:
                          "shared cache/cardinality panel")
     args = ap.parse_args()
     probe(args.mcap_max, only=args.symbols,
-          bars_dir=(HERE / "cache" / "multibagger_bars") if args.smallcap_panel else None)
+          bars_dir=(CACHE_ROOT / "multibagger_bars") if args.smallcap_panel else None)
 
 
 if __name__ == "__main__":

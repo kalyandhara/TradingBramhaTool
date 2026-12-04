@@ -255,7 +255,7 @@ FAMILY_ORDER: tuple[str, ...] = tuple(SCANNER_FAMILIES.keys())
 #: Verified live before the fix: `families=['Liquidity Sweep Bear'] points=0.5
 #: riskflags=[]`. The category field had said which side it was on the whole time;
 #: nothing was ambiguous, the two lists had simply drifted apart.
-RISK_SCANNERS: tuple[str, ...] = ("Downside Risk", "Bearish Reversal Candle", "Support Breakdown", "RSI Divergence Bear", "%R Exhaustion Sell", "Liquidity Sweep Bear")
+RISK_SCANNERS: tuple[str, ...] = ("Downside Risk", "Bearish Reversal Candle", "Support Breakdown", "RSI Divergence Bear", "%R Exhaustion Sell", "Liquidity Sweep Bear", "Bull Trap")
 
 #: BILATERAL scanners — the neutral state (B-101). These RUN and are worth
 #: seeing: a coil that is about to resolve is exactly the thing to have on a
@@ -306,6 +306,11 @@ NEUTRAL_SCANNERS: tuple[str, ...] = ("Symmetrical Triangle (bilateral)",)
 #: same as Renko. The measurement rules out a vote, not the view. Its complementary
 #: anchored-VWAP-from-catalyst half (B-4/B-12) is a different mean and is untouched.
 PIPELINE_EXCLUDED: tuple[str, ...] = ("Zero-Debt Quality PEAD",
+                                      # B-203 2026-11-03: registered to screen, kept OUT
+                                      # of the vote until its pre-registered measurement
+                                      # decides -- a new entry scanner would otherwise
+                                      # vote at the unmeasured weight on day one.
+                                      "Failed Breakdown (2-bar sweep)",
                                       # choch_study.py 2026-10-07: +0.24% @20d vs bearish state,
                                       # p_rot 0.511, n=15,851 -- FAIL, screens only.
                                       "Bullish CHoCH (last 5 sessions)",

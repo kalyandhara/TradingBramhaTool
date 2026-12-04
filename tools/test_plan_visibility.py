@@ -28,6 +28,7 @@ import pytest
 
 import scanner_plans as sp
 import scanner_templates as S
+from cache_paths import CACHE_ROOT
 
 PLAN = ("entry", "stop", "target")
 
@@ -172,7 +173,7 @@ def test_vcp_was_re_measured_rather_than_inheriting_a_tier():
 
     # The verdict file is claims_lint's ground truth. Without it the lint goes
     # quiet about this scanner and the next stale description slips through.
-    vdir = pathlib.Path(S.__file__).resolve().parent / "cache" / "b19_verdicts"
+    vdir = CACHE_ROOT / "b19_verdicts"
     if vdir.is_dir():
         assert (vdir / "VCP_Coiling.txt").is_file(), (
             "re-measured but no verdict file — claims_lint has no ground truth")
@@ -195,9 +196,9 @@ def test_the_retired_detectors_verdict_was_kept_not_deleted():
     """A superseded measurement is still a real result. It moved aside so the
     lint would stop applying it to a detector it never measured."""
     import pathlib
-    vdir = pathlib.Path(S.__file__).resolve().parent / "cache" / "b19_verdicts"
+    vdir = CACHE_ROOT / "b19_verdicts"
     if not vdir.is_dir():
-        pytest.skip("no local B-19 verdict cache (tools/cache is gitignored)")
+        pytest.skip("no local B-19 verdict cache (the cache is local-only)")
     old_file = vdir / "_superseded" / "VCP_Coiling.txt"
     if old_file.is_file():
         body = old_file.read_text(encoding="utf-8", errors="replace")

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from cache_paths import CACHE_ROOT
 
 try:
     import browser_cookie3
@@ -25,7 +26,7 @@ COOKIE_NAME = "sessionid"
 # read this FIRST because on Windows, Chrome/Edge/Brave app-bound cookie
 # encryption makes browser_cookie3 raise RequiresAdminError — so the direct
 # browser read below usually fails, and this cache is the reliable path.
-_CACHE_FILE = Path(__file__).resolve().parent / "cache" / "screener_session.json"
+_CACHE_FILE = CACHE_ROOT / "screener_session.json"
 # screener.in sessions are long-lived; cap how long we trust the cache before
 # treating it as stale. If the server expired it sooner, the scraper's own
 # auth check surfaces a clear "re-grab it" error downstream.
@@ -107,7 +108,7 @@ def get_screener_sessionid() -> tuple[str | None, str | None]:
     whenever possible.
 
     Order:
-      1. the saved session (tools/cache/screener_session.json), kept for as long as
+      1. the saved session (<cache>/screener_session.json), kept for as long as
          screener.in still accepts it (checked, not aged out);
       2. a SILENT headless refresh from the persistent login profile that
          screener_login.py created (cache/pw_screener_profile) — no window;

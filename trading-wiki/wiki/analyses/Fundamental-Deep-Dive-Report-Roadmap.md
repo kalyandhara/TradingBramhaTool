@@ -174,7 +174,7 @@ amber-bordered inner panel = watch, green-bordered = clean, red-bordered = data 
 | **Annual + quarterly financial history** | ❌ **not fetched anywhere** | grep: no `income_stmt` / `quarterly_income_stmt` / `balance_sheet` / `cashflow` in `tools/` | the one real new data layer — **free, login-free yfinance**, just unused |
 | 8-quarter EPS grid | ❌ | — | rides the same fetch (`quarterly_income_stmt`, `get_earnings_dates`) |
 | Forward revenue/NOPAT scenarios | ⚠️ **wrong kind** exists | [projection.py](tools/projection.py) projects *price* (EW Fib / VCP / harmonic measured moves) | fundamental scenarios are new — but pure arithmetic on FR-1's revenue+margin history |
-| Red flag: promoter-holding change | ✅ parser exists | `_parse_quarterly_holding` in [screener_scraper.py](tools/screener_scraper.py) (used by `promoter_profit_surprise.py`, `multibagger_candidates.py`) | wire into a per-symbol view |
+| Red flag: promoter-holding change | ✅ parser exists | `_parse_quarterly_holding` in [screener_scraper.py](tools/screener_scraper.py) (once used by `promoter_profit_surprise.py` and `multibagger_candidates.py`, both deleted 2026-11-29) | wire into a per-symbol view |
 | Red flag: promoter **pledge %** | ⚠️ gated | `fetch_fundamental_safe_symbols(sessionid, max_pledge_pct)` — needs a screener.in cookie, historically flaky | keep optional; never claim "0% pledge" without a successful fetch |
 | Red flag: WC days / debtor days / −ve FCF streak | ❌ | — | computable from FR-1 balance sheet + cashflow |
 | Red flag: auditor qualification · RPT · revenue concentration | ❌ **no source** | annual-report text only | must render **"not checked"**, never as ✅ clean |
