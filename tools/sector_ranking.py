@@ -18,6 +18,8 @@ A view, not a signal: nothing here votes and nothing has been measured.
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 from typing import Any, Optional
 
 import numpy as np
@@ -184,4 +186,4 @@ def render() -> None:
         "% change = equal-weight mean of member returns. Share / Δ share = turnover "
         "share in percentage points (close × volume proxy, unsigned). A/D net = "
         "advancers − decliners today. % BO 10d = members whose close cleared their "
-        "prior 20-day high within the last 10 sessions. A view, not a signal — unmeasured.")
+        "prior 20-day high within the last 10 sessions. " + evidence_chip("unmeasured", "View"))

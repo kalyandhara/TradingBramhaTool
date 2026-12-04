@@ -13,6 +13,7 @@ Run:  py -3 -m streamlit run tools/dashboard_app.py
 
 import sys
 import csv
+import hmac
 import time as _time
 import json
 import logging
@@ -27,6 +28,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+from evidence_chip import evidence_chip, evidence_chip_html
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
@@ -56,6 +58,20 @@ import market_verdict as mvd
 import index_strip as istrip
 import live_chrome as lc
 import desk_pages as dpages
+from desk_data import (  # shared with desk pages
+    cached_fetch_nifty50,
+    cached_fetch_ohlcv,
+    _cached_red_flags,
+    cached_fetch_bhavcopy_universe,
+    cached_fetch_fundamentals,
+    cached_fundamentals_deep,
+    cached_nse_auditor_scan,
+    cached_nse_ownership,
+    cached_red_flags,
+    check_alert,
+    compute_portfolio_summary,
+    resolve_screener_sessionid,
+)
 from desk_pages.stock_panels import (  # B-171 extraction
     _axis_tone,
     _compare,
@@ -895,11 +911,18 @@ st.markdown(
 # the credential check does not have to be rebuilt — but nobody should assume
 # this flag is protecting anything today.
 #
-# Credentials still come from .streamlit/secrets.toml ([auth] username/password).
+# Credentials come only from tools/.streamlit/secrets.toml ([auth] username/password),
+# which is git-ignored; copy secrets.toml.example to create it. There is no
+# built-in default: with no secrets file, sign-in fails closed.
 def _auth_check(username: str, password: str) -> bool:
-    _u = st.secrets.get("auth", {}).get("username", "bramha")
-    _p = st.secrets.get("auth", {}).get("password", "trading2024")
-    return username == _u and password == _p
+    try:
+        _auth = st.secrets.get("auth", {})
+    except Exception:  # no secrets.toml at all
+        return False
+    _u, _p = _auth.get("username"), _auth.get("password")
+    if not _u or not _p:
+        return False
+    return hmac.compare_digest(username, _u) and hmac.compare_digest(password, _p)
 
 
 def _signin_control() -> None:
@@ -1514,68 +1537,8 @@ def _notes_table(df, key: str, symbol_col: str, *, column_config=None,
 # Streamlit rerun caused by widget interaction elsewhere on the page)
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _drop_unusable_bars(df):
-    """Drop rows that carry no close price.
-
-    During a live session yfinance returns a bar for TODAY with volume but NaN
-    OHLC. A single NaN last close then poisons everything downstream at once:
-    the price header renders ₹nan, `score_minervini` fails every comparison
-    against it (0/8), the CANSLIM RS reads +nan%, and EW confidence collapses.
-
-    This exact class of bug has been fixed three separate times downstream in
-    this repo — `scan_pead`, `volume_profile`, and the Opportunity Hub momentum
-    ranking each grew their own `dropna`. Doing it once at the fetch means every
-    page inherits the fix instead of the next consumer rediscovering it.
-    """
-    if df is None or "close" not in getattr(df, "columns", []):
-        return df
-    return df[df["close"].notna()]
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def cached_fetch_ohlcv(symbol: str, days: int = 300, enforce_liquidity: bool = True):
-    """Daily bars for one symbol, via VolumeFetcher then screener_pipeline.
-
-    `enforce_liquidity=False` drops the 10-day average turnover floor. That
-    floor belongs to SCANNING — it keeps names you cannot trade out of a
-    2,000-symbol sweep — and both fetchers applied it to every caller, so a page
-    that had been handed one symbol by name returned "no usable data" for a
-    stock yfinance serves perfectly well. CENTUM reported as "not on yfinance"
-    while the Opportunity Hub was linking to it, which is the same app refusing
-    to open a door it just pointed at.
-
-    Bar-count and NaN validation still apply either way: those say there is no
-    data, not that the data is not worth scanning.
-
-    ── When to pass enforce_liquidity=False (audited 2026-09-09) ──────────────
-    **The floor is a SCAN filter.** Keep it ON where a symbol arrived from a
-    sweep and the point is to exclude what cannot be traded. Turn it OFF
-    wherever the symbol was NAMED — by the user, by a holding, by an alert, by a
-    curated list — because there the page is refusing to price something it is
-    already showing, and a blank row reads as "no data" rather than "filtered".
-
-    Seven call sites were switched during that audit: portfolio valuation and
-    the positions table (you already OWN it), alert evaluation (an alert that
-    CANNOT fire looks exactly like one that has not fired), the watchlist and
-    its quick-add prefill, the peer-comparison technical columns, the bulk/block
-    deal price context (where the floor was reporting thin NSE names as "not
-    NSE-listed" — false), and the institutional-footprint lookup.
-    """
-    # Try enhanced volume fetcher first
-    try:
-        volume_fetcher = vf.VolumeFetcher(verbose=False)
-        if not enforce_liquidity:
-            volume_fetcher.MIN_TURNOVER = 0   # instance attr shadows the class floor
-        df = volume_fetcher.fetch_with_volume(symbol, days=days, validate=True)
-        if df is not None:
-            return _drop_unusable_bars(df)
-    except Exception as e:
-        _log.warning("VolumeFetcher error for %s: %s", symbol, e)
-
-    # Fallback to screener_pipeline
-    return _drop_unusable_bars(
-        sp.fetch_ohlcv(symbol, days=days,
-                       min_turnover=None if enforce_liquidity else 0))
 
 
 def _thin_volume_note(df, symbol: str) -> None:
@@ -1753,11 +1716,6 @@ def cached_normalized_deals():
     )
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def cached_fetch_nifty50(days: int = 300):
-    # Same forming-bar hazard as the per-symbol fetch: a NaN last close on the
-    # index turns every relative-strength reading into nan.
-    return _drop_unusable_bars(sp.fetch_nifty50(days=days))
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -2163,7 +2121,7 @@ def render_timeframe_board(symbol: str, df: "pd.DataFrame") -> None:
                     st.caption(p.note)
 
     st.caption(
-        "**Context, not a signal.** Half-yearly and yearly are resampled from "
+        evidence_chip("unmeasured", "Context") + " Half-yearly and yearly are resampled from "
         "daily bars — exact, since an OHLC aggregate of daily bars *is* the true "
         "period candle, and Yahoo offers no interval coarser than 3 months. "
         "Year-on-year rebases every calendar year to its own 1 January, so it "
@@ -2979,80 +2937,8 @@ def build_chart(symbol: str, df: pd.DataFrame, ew: dict,
     return fig
 
 
-def compute_portfolio_summary() -> dict:
-    """Live P&L + BOTH risk numbers over all open positions. Cheap to call
-    repeatedly — cached_fetch_ohlcv handles the network-call caching underneath.
-
-    The arithmetic lives in `portfolio_risk`, not here (B-106). It used to be
-    inline and it computed risk from `entry_price - stop_loss`: INITIAL risk,
-    frozen at entry, on a page showing live prices. Being inside this file also
-    meant it could not be tested, because importing this module runs the app.
-    """
-    open_pos = db.get_open_positions()
-    total_capital = float(db.get_setting("total_capital", "0") or 0)
-
-    def _price(symbol: str):
-        df = cached_fetch_ohlcv(symbol, enforce_liquidity=False)
-        if df is None or df.empty:
-            return None
-        last = float(df["close"].iloc[-1])
-        prev = float(df["close"].iloc[-2]) if len(df) > 1 else last
-        return last, prev
-
-    return prisk.summarise(open_pos, _price, total_capital)
 
 
-def check_alert(alert: pd.Series, portfolio_summary: dict) -> tuple[bool, str]:
-    """Structured, no eval() — compares a fixed metric against operator/threshold."""
-    category = alert["category"]
-
-    if category == "Earnings":
-        if not alert["target_date"]:
-            return False, "no target date set"
-        try:
-            tgt = datetime.strptime(alert["target_date"], "%Y-%m-%d").date()
-        except ValueError:
-            return False, "invalid date"
-        days = (tgt - date.today()).days
-        return (0 <= days <= 7), f"{days}d to {alert['target_date']}"
-
-    if category == "Performance":
-        value = portfolio_summary.get("pl_pct", 0.0)
-        return _compare(value, alert["operator"], alert["threshold"]), f"{value:+.2f}%"
-
-    df = cached_fetch_ohlcv(alert["symbol"], enforce_liquidity=False)
-    if df is None or df.empty:
-        return False, "no data"
-
-    if category == "Price":
-        value = float(df["close"].iloc[-1])
-        return _compare(value, alert["operator"], alert["threshold"]), f"{value:.2f}"
-
-    if category == "Volume":
-        avg20 = df["volume"].rolling(20).mean().iloc[-1]
-        value = float(df["volume"].iloc[-1] / avg20) if avg20 else 0.0
-        return _compare(value, alert["operator"], alert["threshold"]), f"{value:.2f}x"
-
-    if category == "Pattern":
-        if alert["metric"] == "wave_pos":
-            ew = ew_module.analyze_ew(df)
-            value = ew["wave_pos"]
-        elif alert["metric"] == "rsi_60_40":
-            # Fires when the RSI 60-40 with-trend setup is live; the compared
-            # value is the setup's standalone quality (score_base 0-100), else 0.
-            hit = sc.scan_rsi_60_40(df)
-            value = hit["score_base"] if hit else 0.0
-            detail = (f"{hit['pattern_type'].split('·')[-1].strip()} {value:.0f}"
-                      if hit else "no setup")
-            return _compare(value, alert["operator"], alert["threshold"]), detail
-        else:
-            nifty_df = cached_fetch_nifty50()
-            mv_score, _ = sp.score_minervini(df, nifty_df=nifty_df)
-            tf_score, _ = sp.score_technofunda(df)
-            value = mv_score + tf_score
-        return _compare(value, alert["operator"], alert["threshold"]), str(value)
-
-    return False, "unknown category"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -3872,15 +3758,15 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
     if compact and _ridge is not None:
         st.plotly_chart(_ridge, width="stretch", config={"displayModeBar": False},
                         key=f"{key_prefix}_ridge")
-        st.caption(_ridge_note + " Where money went, not where it will go — "
-                   "a reading order, not a buy list. Nothing here has been measured.")
+        st.caption(_ridge_note + " Shows where money went. "
+                   + evidence_chip("unmeasured", "Reading order"))
         return
 
     if compact:
         pos = _mf.positive_sectors(grid, top_n=5)
         if pos.empty:
             st.caption("**No sector is showing positive money flow today.** "
-                       "That is a reading, not an absence of one.")
+                       "The flow data loaded; none of it is positive.")
         else:
             st.dataframe(
                 pos[["sector", cols[0], "trend"]],
@@ -3889,8 +3775,7 @@ def _money_flow_window(key_prefix: str, *, compact: bool = False):
                     cols[0]: st.column_config.NumberColumn("CMF today", format="%.3f"),
                     "trend": st.column_config.TextColumn("Trend"),
                 })
-        st.caption("Where money went, not where it will go — a reading order, "
-                   "not a buy list. Nothing here has been measured.")
+        st.caption("Shows where money went. " + evidence_chip("unmeasured", "Reading order"))
         return
 
     if _ridge is not None:
@@ -4277,8 +4162,8 @@ def _turnover_share_window(key_prefix: str = "tsh_page"):
     )
     st.caption(f"⚠️ {grid['unsigned_note']}")
     st.caption(f"⚠️ {grid['turnover_note']}")
-    st.caption("A VIEW, not a signal — no entry, stop or target, and **nothing "
-               "here has been measured**. The prior is low: turnover spikes on "
+    st.caption(evidence_chip("unmeasured", "View") + " No entry, stop or target. "
+               "The prior is low: turnover spikes on "
                "news, index rebalances, block deals and expiry, none of which is "
                "rotation in the sense a trader means.")
     _thin = df[df["low_coverage"]] if "low_coverage" in df else None
@@ -4432,13 +4317,13 @@ def _darvas_window(key_prefix: str, *, compact: bool = False):
     _notes = [
         "Chartink's *Volume Shockers (rising volumes) — Darvas* scan, computed "
         "locally: **volume > 2× SMA(volume,10)** *and* a **≥5% move** up or down "
-        "vs the previous close. An attention list, not a signal — a box only "
-        "breaks on conviction volume, but volume alone is a question, not an entry."
+        "vs the previous close. A Darvas box only breaks on conviction volume, "
+        "but volume alone gives no entry. " + evidence_chip("unmeasured", "Attention list")
     ]
     if compact:
         dpages.band_title("Volume Shockers · Darvas (&ge; 2x volume &middot; &ge; 5% move)")
         st.caption("Volume above twice its 10-day average on a 5% move. "
-                   "An attention list, not a signal.")
+                   + evidence_chip("unmeasured", "Attention list"))
     else:
         st.markdown("#### 📊 Volume Shockers · Darvas")
         st.caption(_notes.pop())
@@ -4564,10 +4449,10 @@ if current_page == "Hidden Treasures":
                "Quality overlay adds ROCE / OPM / D/E from yfinance and runs the "
                "FR-4 red-flag checklist, which can **veto** on governance flags "
                "(negative FCF only penalises — B-34r2). "
-               "**Unvalidated** — a discovery lens, not an edge. B-34r4 measured "
-               "the ranking at −0.12% @60d (p=0.94) / +0.20% @120d (p=0.94) once "
-               "the drifting promoter window is bounded — the earlier +2.5% was "
-               "that artefact. Coverage, not edge.")
+               "B-34r4 measured the ranking at −0.12% @60d (p=0.94) / +0.20% @120d "
+               "(p=0.94) once the drifting promoter window is bounded; the earlier "
+               "+2.5% was that artefact. "
+               + evidence_chip("null", "Discovery lens", "B-34r4"))
     
     # Beginner-friendly help
     help_panels.render("hidden_treasures")
@@ -4902,8 +4787,7 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
     not collide on `st.slider(key=...)`.
     """
     st.caption("Real-time movers from yfinance (refreshes every 5 min). "
-               "**Attention lists, not signals** — a move or a spike is a *question* "
-               "(\"why did this happen?\"), not a position.")
+               "A move or a spike is a question to look into: why did this happen?")
 
     # Stored snapshot first (scheduled / ↻): at the page defaults every lens
     # reads the stored run and nothing is fetched. Move a slider and that lens
@@ -5058,13 +4942,13 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
             # The caveat belongs ON the page, not in a wiki drawer. B-67,
             # tools/movers_edge.py, 1,215 sessions of NIFTY-500 (2021-2026).
             st.caption(
+                evidence_chip("null", "Attention lists", "B-67") + " "
                 ":grey[**Measured 2026-09-11: neither list predicts anything.** "
                 "Against the same day's own liquid universe, the losers list "
                 "returned **−0.03% at 5 days** (rotation p=0.92) and the gainers "
                 "list −0.15% (p=0.53) — a clean null on 1,215 sessions, with the "
                 "planted-effect control confirming the test can see an edge when "
-                "one exists. These are **attention lists**: a starting point for "
-                "'why did this move?', not a shortlist.]")
+                "one exists. Use them as a starting point for 'why did this move?'.]")
 
         def _render_anomaly_spikes():
             with st.spinner("Attributing volume spikes to a cause…"):
@@ -5292,7 +5176,7 @@ def _render_institutional_volume(key_prefix: str) -> None:
     t = rs.TOKENS
     dpages.band_title("Institutional volume (last 5 sessions &middot; PPV &ge; 5x RVOL)")
     st.caption("Pocket pivot bars where volume exceeded 5x the 50-day average. "
-               "Context, not a signal — measured edge is zero (ppv_edge_study).")
+               + evidence_chip("null", "Context", "ppv_edge_study"))
 
     # Stored snapshot (written by the 16:30 job or ↻); the ~500-name scan
     # never runs on page load.
@@ -5375,8 +5259,8 @@ def _render_cpr_vp(key_prefix: str) -> None:
         unsafe_allow_html=True)
     st.caption("Where yesterday's Central Pivot Range meets the 60-bar volume profile: "
                "names whose CPR band sits inside a high-volume node, or whose last bar "
-               "held above / retested / rejected the band with volume. Context, not a "
-               "signal — none of these setups has been measured here.")
+               "held above / retested / rejected the band with volume. "
+               + evidence_chip("unmeasured", "Context"))
 
     _meta, _snap = snapshot_panel("cpr_vp_scan", key=key_prefix, compact=True,
                                   button_label="↻ Rescan")
@@ -5742,8 +5626,8 @@ if current_page == "Home":
             # also understates the result. (B-79)
             f'are walk-forward and net of Indian delivery costs, with a significance '
             f'test — and of the {len(oh.pipeline_scanners())} scanners measured that '
-            f'way, <b>none was stable across every horizon</b>. Treat them as leads, '
-            f'not signals. Nothing here executes trades.'
+            f'way, <b>none was stable across every horizon</b>. Treat them as leads. '
+            f'Nothing here executes trades. {evidence_chip_html("null", "Scanners", "B-19")}'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -6082,8 +5966,8 @@ if current_page == "Watchlist":
                 "the same as ranking weak."
             )
             st.caption(f"⚠️ **RS walk:** {_rwx.SURVIVORSHIP_NOTE}")
-        st.caption("Descriptions of state, not signals — none of these columns "
-                   "has been measured, and none casts a vote anywhere. "
+        st.caption(evidence_chip("unmeasured", "Descriptions of state") + " "
+                   "None of these columns casts a vote anywhere. "
                    "**Notes is editable** — click a cell, type, press Enter — "
                    "and **✕ ticks a row for removal** (nothing happens until you "
                    "press the button that appears). Every other column is "
@@ -6399,9 +6283,8 @@ if current_page == "Opportunity Hub":
                 "ranking input:** B-172 found a scanner's own 0–100 score separates "
                 "better hits from worse for only 1–2 of the 41 it could test (inverted for "
                 "Downside Risk), and no-score scanners such as Liquidity Sweep count as "
-                "0. Kept by owner decision (B-172r), not by evidence. Every name here "
-                "already sits in a leading sector **and** industry; that is a filter, "
-                "not a bonus. This is a shortlist to research, not a buy list.")
+                "0. Kept by owner decision (B-172r). Every name here already sits in "
+                "a leading sector **and** industry before ranking. A shortlist to research.")
 
     st.divider()
     st.markdown("**Manual funnel** — drive the same steps yourself")
@@ -10665,8 +10548,8 @@ if current_page == "OI Momentum":
         "conviction is still sitting behind it. Rising OI means fresh positions are "
         "backing the move; falling OI means it is running on exits. "
         "**End-of-day only** — the F&O bhavcopy is a settled file, so this is last "
-        "session's positioning, not a live feed. Observation tool, not a "
-        "buy/sell recommendation."
+        "session's positioning, not a live feed. "
+        + evidence_chip("unmeasured", "Observation tool")
     )
 
     _oi_recs, _oi_date = cached_oi_momentum_scan()

@@ -35,6 +35,8 @@ CLI:
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 import argparse
 import io
 import re
@@ -255,8 +257,8 @@ def render(days: int = 1, key: str = "filings") -> None:
     } for r in shown]), width="stretch", hide_index=True,
         column_config={"Filing": st.column_config.LinkColumn(
             "Filing", display_text="PDF ↗")})
-    st.caption("A NEWS FEED, not a signal — no entry, stop or target, and no "
-               "confluence vote. A filing is a reason to go and read the filing.")
+    st.caption(evidence_chip("unmeasured", "News feed") + " No entry, stop or target, "
+               "and no confluence vote. A filing is a reason to read the filing.")
 
 
 def main() -> int:

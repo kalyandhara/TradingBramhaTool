@@ -64,6 +64,7 @@ def render() -> None:
     if alerts_df.empty:
         st.info("No active alerts.")
     else:
+        portfolio_summary = compute_portfolio_summary()
         rows = []
         for _, a in alerts_df.iterrows():
             triggered, detail = check_alert(a, portfolio_summary)

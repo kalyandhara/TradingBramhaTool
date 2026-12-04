@@ -14,6 +14,8 @@ page-private helpers (`_FUNNEL_TONE`, `_funnel_bench_12m`, `_funnel_context`,
 """
 from __future__ import annotations
 
+from evidence_chip import evidence_chip
+
 import pandas as pd
 import streamlit as st
 
@@ -109,12 +111,12 @@ def _render_funnel_survivor(result) -> None:
 def render() -> None:
     st.subheader("Delete Funnel")
     st.caption("The technofunda 8-filter **delete** sieve — each filter can only "
-               "*remove* a name; what survives is a shortlist, **not a buy list**. "
+               "*remove* a name; what survives is a shortlist to research. "
                "Fundamentals first (growth · cash · leverage · returns · governance), "
                "then price (>200 DMA · relative strength · accumulation). "
-               "Unvalidated as a whole — the chart legs are backtested in "
-               "`funnel_backtest.py`; passing means *investable and confirmed*, not "
-               "*buy today*.")
+               "The chart legs are backtested in `funnel_backtest.py`; passing means "
+               "*investable and confirmed*. "
+               + evidence_chip("unmeasured", "Funnel as a whole"))
 
     _fc1, _fc2 = st.columns([2, 1])
     with _fc1:
