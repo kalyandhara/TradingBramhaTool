@@ -3,9 +3,9 @@
 Checked on-demand each time this dashboard loads/refreshes — no background
 process or push notifications, consistent with the manual-trigger model.
 
-`check_alert` and `portfolio_summary` are shared module-level state owned by
-the monolith (Home's overview card also reads them), so this page imports them
-rather than duplicating them. Everything else the body touches is imported here
+`check_alert` and `compute_portfolio_summary` live in `desk_data`, shared
+with the monolith (Home's overview card also reads the summary), so this page
+never imports dashboard_app. Everything else the body touches is imported here
 for itself.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ import streamlit as st
 
 import portfolio_db as db
 import ui_tables as uit
-from dashboard_app import check_alert, portfolio_summary
+from desk_data import check_alert, compute_portfolio_summary
 
 
 def render() -> None:
@@ -65,6 +65,7 @@ def render() -> None:
     if alerts_df.empty:
         st.info("No active alerts.")
     else:
+        portfolio_summary = compute_portfolio_summary()
         rows = []
         for _, a in alerts_df.iterrows():
             triggered, detail = check_alert(a, portfolio_summary)

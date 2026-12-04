@@ -4,9 +4,9 @@ Position tracker: add/open positions, drawdown strip, exposure (reports, never
 judges), per-row P&L / R-multiple against the opening stop, trade journal with
 realised R, and book correlation.
 
-`cached_fetch_ohlcv` and `portfolio_summary` are shared module-level state owned
-by the monolith (Home's overview card reads `portfolio_summary` too), so this
-page imports them rather than duplicating them. Heavy/optional deps
+`cached_fetch_ohlcv` and `compute_portfolio_summary` live in `desk_data`,
+shared with the monolith (Home's overview card reads the summary too), so this
+page never imports dashboard_app. Heavy/optional deps
 (equity_curve, sector_column, book_correlation) are imported lazily inside
 render() so this page existing never slows or breaks another page.
 """
@@ -25,10 +25,11 @@ import portfolio_risk as prisk
 import report_style as rs
 import sector_column as _sc
 import ui_tables as uit
-from dashboard_app import cached_fetch_ohlcv, portfolio_summary
+from desk_data import cached_fetch_ohlcv, compute_portfolio_summary
 
 
 def render() -> None:
+    portfolio_summary = compute_portfolio_summary()
     st.subheader("Portfolio / Position Tracker")
 
     # Beginner-friendly help

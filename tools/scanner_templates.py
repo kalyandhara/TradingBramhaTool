@@ -9727,8 +9727,10 @@ SCANNERS: dict[str, dict] = {
             "old resistance acting as new support. Works across any pattern that "
             "formed the base (VCP, wedge, flag, cup, flat base). Carries a "
             "structured entry/stop/target (stop below the level, target at "
-            "pattern height or 2R). UNMEASURED — not yet through the backtest "
-            "harness; treat as an attention list, not a trigger."
+            "pattern height or 2R). B-19 walk-forward (LIQUID_50, ~29bps): NO EDGE — "
+            "OOS edge -0.22% @5d / -0.95% @20d / -1.62% @60d over 1068 signals, "
+            "negative in every window at 10-60d; plan sim avg -0.13R. Treat as "
+            "an attention list, not a trigger."
         ),
         "category": "Entry",
     },
@@ -10466,8 +10468,10 @@ SCANNERS: dict[str, dict] = {
             "(1) small candles staying above the 20 EMA, (2) volume drying up on "
             "red candles specifically, (3) range compression / squeeze, (4) higher "
             "lows forming at the EMA, (5) breakout volume expansion. Fires at "
-            "score ≥ 40 with a swing-low stop / 2R target. UNMEASURED — no backtest "
-            "yet; treat as an attention list, not a trigger."
+            "score ≥ 40 with a swing-low stop / 2R target. B-19 walk-forward "
+            "(LIQUID_50, ~29bps): NO EDGE — OOS edge -0.16% @5d / -0.47% @20d / "
+            "-0.94% @60d over 5627 signals, negative at 60d in every window. "
+            "Treat as an attention list, not a trigger."
         ),
         "category": "Entry",
         "enrich": _enrich_ema_base,
