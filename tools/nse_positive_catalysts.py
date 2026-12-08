@@ -75,27 +75,33 @@ def fetch_positives(from_date: str, to_date: str, session=None) -> list[dict]:
     # Inclusive day count, matching nse_filings_feed.fetch's own semantics
     # (start = end - timedelta(days=max(0, days - 1))).
     try:
-        start = datetime.strptime(from_date, "%d-%b-%Y")
-        end = datetime.strptime(to_date, "%d-%b-%Y")
+        start = datetime.strptime(from_date, "%d-%b-%Y").date()
+        end = datetime.strptime(to_date, "%d-%b-%Y").date()
     except (ValueError, TypeError):
-        return []
+        return [], "invalid date range"
     days = max(1, (end - start).days + 1)
 
+    # Anchor the NSE request to the IST end date, not the local machine date
+    # (a US Eastern machine is 9.5h behind IST, so date.today() targets the
+    # wrong IST day). `fetch` already accepts `today=`.
     try:
-        rows = fetch_raw(days=days, session=session)
-    except Exception:
-        # network failure: never raise
-        return []
+        rows = fetch_raw(days=days, session=session, today=end)
+    except Exception as exc:  # network failure: never raise
+        return [], f"NSE fetch failed: {exc}"
 
     try:
         material_rows = nse_filings_feed.material(rows)
-    except Exception:
-        return []
+    except Exception as exc:
+        return [], f"material() failed: {exc}"
 
-    out = [_to_row(r) for r in material_rows
-           if r.get("bucket") in POSITIVE_BUCKETS]
-    out.sort(key=lambda x: _parse_when(x.get("date") or ""), reverse=True)
-    return out
+    # Sort by the full `when` ("DD-Mon-YYYY HH:MM") BEFORE `_to_row` truncates
+    # `date` to 11 chars, which would make strptime fail and tie every row at
+    # epoch (and lexicographic order misorders days 10-31).
+    material_rows = sorted(
+        (r for r in material_rows if r.get("bucket") in POSITIVE_BUCKETS),
+        key=lambda r: _parse_when(r.get("when") or ""), reverse=True,
+    )
+    return [_to_row(r) for r in material_rows]
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────

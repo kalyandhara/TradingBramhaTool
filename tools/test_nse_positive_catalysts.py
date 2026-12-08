@@ -57,13 +57,43 @@ def test_missing_amount_stays_none(monkeypatch):
 
 
 # ── Never raises on network failure ─────────────────────────────────────
-def test_network_failure_returns_empty(monkeypatch):
+def test_network_failure_returns_empty_tuple(monkeypatch):
     def boom(*a, **k):
         raise Exception("NSE is down")
 
     monkeypatch.setattr("nse_positive_catalysts.fetch_raw", boom)
     out = npc.fetch_positives("10-Dec-2026", "10-Dec-2026")
-    assert out == []
+    assert isinstance(out, tuple) and len(out) == 2
+    assert out[0] == [] and out[1]  # (rows, error_str), never bare []
+
+
+# ── Finding 1: NSE fetch window anchored to IST, not local date.today() ──
+def test_fetch_anchors_today_to_ist_end_date(monkeypatch):
+    from zoneinfo import ZoneInfo
+    from datetime import date
+
+    captured = {}
+
+    def fake_fetch(days=None, session=None, today=None, **k):
+        captured["days"] = days
+        captured["today"] = today
+        return []
+
+    monkeypatch.setattr("nse_positive_catalysts.fetch_raw", fake_fetch)
+    npc.fetch_positives("05-Dec-2026", "07-Dec-2026")
+    assert captured["days"] == 3  # inclusive span
+    assert captured["today"] == date(2026, 12, 7)  # IST end date, not local date.today()
+
+
+# ── Sorting uses full `when` before truncation ───────────────────────────
+def test_sort_uses_full_when_not_truncated_date(monkeypatch):
+    rows = [
+        _row("A", "ORDER_WIN", "9-Dec-2026 10:00",  "Bagging of order", "a", "₹1 crore"),
+        _row("B", "ORDER_WIN", "10-Dec-2026 10:00", "Bagging of order", "b", "₹1 crore"),
+    ]
+    monkeypatch.setattr("nse_positive_catalysts.fetch_raw", lambda *a, **k: rows)
+    out = npc.fetch_positives("09-Dec-2026", "10-Dec-2026")
+    assert [r["symbol"] for r in out] == ["B", "A"]
 
 
 # ── Step 1 (Task 2): fetch error prints an honest message, never "quiet day" ─
