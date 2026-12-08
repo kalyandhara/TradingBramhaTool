@@ -64,3 +64,13 @@ def test_network_failure_returns_empty(monkeypatch):
     monkeypatch.setattr("nse_positive_catalysts.fetch_raw", boom)
     out = npc.fetch_positives("10-Dec-2026", "10-Dec-2026")
     assert out == []
+
+
+# ── Step 1 (Task 2): fetch error prints an honest message, never "quiet day" ─
+def test_fetch_error_prints_honest_message(capsys, monkeypatch):
+    monkeypatch.setattr("nse_positive_catalysts.fetch_positives",
+                        lambda *a, **k: ([], "HTTP 403"))
+    assert npc.main(["--days", "1"]) == 2
+    out = capsys.readouterr().out
+    assert "403" in out or "error" in out.lower()
+    assert "quiet day" not in out.lower()
