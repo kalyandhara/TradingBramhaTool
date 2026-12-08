@@ -1107,7 +1107,7 @@ def _symbol_jump_from_box() -> None:
 PAGE_GROUPS = {
     "Screening":        ["Opportunity Hub", "Delete Funnel", "Hidden Treasures", "Screener", "Scanner Hub",
                          "Breakout Scans", "High-Growth Screener", "SVP Structure", "Swing Edge Dashboard"],
-    "Market Intel":     ["Market Health", "Indices Overview", "Stock Comparison", "Market Sentiment", "India Market Intel", "OI Momentum"],
+    "Market Intel":     ["Market Health", "Indices Overview", "Stock Comparison", "Market Sentiment", "India Market Intel", "OI Momentum", "Earnings Calendar"],
     "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
     "Portfolio & Risk": ["Portfolio", "Watchlist", "Alerts", "Recommendation Audit"],
     "Ops":              ["Pipeline Log", "Scheduler Hub"],
@@ -1137,6 +1137,7 @@ PAGE_BLURBS = {
     "Indices Overview":     "CONTEXT · Per-index multi-period returns, excess vs Nifty 500, drawdown, 20D vol",
     "Stock Comparison":     "CONTEXT · Two NSE stocks side by side — recorded metrics, fundamentals, 52W range, candles",
     "OI Momentum":          "SCAN · market · Open-interest build-up and unwinding",
+    "Earnings Calendar":    "CONTEXT · NSE quarterly result dates + true SUE per result (NOT_CHECKED below the history floor)",
     "Market Health":        "CONTEXT · Breadth under the 200 EMA per index + a weighted health score (unmeasured priors)",
     "Glossary":             "REFERENCE · Plain-English guide to every term, in learning order",
     "Stock Analyzer":       "RESEARCH · Full fundamental + technical deep dive",

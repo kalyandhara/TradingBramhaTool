@@ -74,6 +74,7 @@ PAGES: dict[str, str] = {
     "Glossary": "glossary",
     "Recommendation Audit": "rec_audit_page",
     "Market Health": "market_health_page",
+    "Earnings Calendar": "earnings_calendar_page",
 }
 
 
