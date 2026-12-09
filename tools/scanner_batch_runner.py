@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import screener_pipeline as sp
 import scanner_templates as sc
+import scanner_daily_runner as sdr
 from opportunity_daily import _FetchRouter
 import portfolio_db as db
 from cache_paths import CACHE_ROOT
@@ -123,11 +124,11 @@ def run_batch(
         with ThreadPoolExecutor(max_workers=4) as executor:
             future_to_scanner = {
                 executor.submit(
-                    sc.run_scanner,
+                    sdr.scan_one,
                     name,
                     universe,
-                    router(name),
-                    benchmark_df=benchmark_df,
+                    router,
+                    benchmark_df,
                 ): name
                 for name in batch.scanners
                 if name in sc.SCANNERS
@@ -149,7 +150,7 @@ def run_batch(
                 log.warning(f"  {name}: not registered, skipped")
                 continue
             try:
-                hits = sc.run_scanner(name, universe, router(name), benchmark_df=benchmark_df)
+                hits = sdr.scan_one(name, universe, router, benchmark_df)
                 results[name] = hits
                 log.info(f"  {name}: {len(hits)} hits")
             except Exception as exc:
@@ -458,15 +459,12 @@ def main():
         format="%(asctime)s %(levelname)s %(message)s",
     )
     
-    # Build universe
-    if args.universe == "bhavcopy":
-        universe = sp.fetch_bhavcopy_top_volume(args.top_n) or []
-    else:
-        df = sp.run_pipeline()
-        universe = sorted(df["Symbol"].dropna().unique().tolist()) if df is not None else []
-    
-    if not universe:
-        log.error("Universe is empty")
+    # Build universe through the shared runner so the failure modes match
+    # the nightly path (empty universe exits non-zero, never "succeeds").
+    try:
+        universe = sdr.build_universe(args.universe, args.top_n)
+    except Exception as exc:
+        log.error("Universe build failed: %s", exc)
         return 1
     
     log.info(f"Universe: {len(universe)} symbols")

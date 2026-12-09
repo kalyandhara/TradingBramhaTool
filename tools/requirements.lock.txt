@@ -1,0 +1,37 @@
+# requirements.lock.txt — EXACT pins for the ONE repo interpreter (x0b).
+#
+# Regenerate after any deliberate dependency change:
+#   "C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe" ^
+#       -m pip freeze > %TEMP%\freeze.txt
+# then copy the direct pins below from it (or re-resolve with the command
+# that produced this file). This is a curated lock of DIRECT dependencies —
+# a full `pip freeze` of this machine's interpreter also captures ~480
+# unrelated packages from other projects sharing the env, which would be
+# wrong to install on a fresh machine.
+#
+# Install order on a fresh machine:
+#   python -m venv .venv
+#   .venv\Scripts\python -m pip install -r tools\requirements.lock.txt
+#   .venv\Scripts\python -m pip install -r tools\requirements_dev.txt
+#
+# yfinance 1.6.0 note: jobs and desk now share this interpreter, so live scans
+# and nightly scans fetch through the SAME yfinance — the 1.4.1-vs-1.6.0 drift
+# that let a symbol score differently by path is gone.
+
+yfinance==1.6.0
+pandas==3.0.2
+numpy==2.4.4
+ta==0.11.0
+requests==2.33.1
+openpyxl==3.1.5
+streamlit==1.68.0
+plotly==6.8.0
+matplotlib==3.10.8
+beautifulsoup4==4.14.3
+ephem==4.2.1
+lxml==6.1.3
+dash==4.4.1
+flask==3.1.3
+flask-sock==0.7.0
+scipy==1.17.1
+pytest==9.1.1

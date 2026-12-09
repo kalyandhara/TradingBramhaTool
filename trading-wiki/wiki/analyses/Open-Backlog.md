@@ -6373,6 +6373,12 @@ jobs and **1.4.1** where everything is verified, so the nightly shortlist fetche
 through a newer library than any test exercises. `scipy` differs too, and that
 reaches the significance stack ([[#B-39]]).
 
+> [!success] RESOLVED 2026-12-08 (bead x0b)
+> Single interpreter: `pythoncore-3.14-64` everywhere — desk launchers,
+> `launch.json`, pre-commit hook, `run_tests.bat`, the `py` launcher registration,
+> and all scheduled `.bat`s. `requirements.lock.txt` added; streamlit raised to
+> 1.68. The second install is orphaned and can be removed.
+
 ### The lint extension — CHECK 3, counts against the registry
 
 `claims_lint` gained a check with **ground truth**, the same shape as CHECK 0 and

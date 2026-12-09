@@ -1,6 +1,25 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-12-08] fix | Single Python interpreter — the two-install hazard is closed (x0b)
+- `pythoncore-3.14-64` is now the ONE repo interpreter: all scheduled `.bat`s
+  already used it; `start_desk.bat`, `start.bat`, `.claude/launch.json`,
+  `tools/hooks/pre-commit` and `run_tests.bat` were repointed to it, and the
+  `py` launcher registration (`HKCU\SOFTWARE\Python\PythonCore\3.14\InstallPath`)
+  now resolves `py -3` to it as well.
+- The version skew this wiki recorded is gone: desk and jobs both run
+  yfinance 1.6.0. Streamlit was upgraded 1.57 → 1.68 to satisfy the `>=1.64`
+  floor in `requirements_pipeline.txt` (audit F-11); desk verified rendering
+  under 1.68.
+- `tools/requirements.lock.txt` added — exact pins for all direct deps,
+  including flask/flask-sock which were undeclared (same pattern as ephem,
+  lxml, dash). `requirements_pipeline.txt` now declares them.
+- The second install (`Programs\Python314`) is orphaned — nothing references
+  it; safe to uninstall.
+- Pages updated: [[analyses/Python-Environments]] (resolution callout),
+  [[analyses/Open-Backlog]] §3, SYSTEM_ARCHITECTURE_ANALYSIS.md mismatch item,
+  index row. Dated plans/specs/audit docs left as history.
+
 ## [2026-11-30] build | B-209 Pre-Open Gaps card, phases 0–3
 - **New modules:**
   - `nse_corp_actions`: ex-date factors (bonus b/(a+b), split Y/X).

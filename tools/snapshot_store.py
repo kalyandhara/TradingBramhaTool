@@ -303,14 +303,20 @@ def _aware(dt: datetime, local_tz: tzinfo | None) -> datetime:
 
 def last_nse_close(now: datetime | None = None, *,
                    local_tz: tzinfo | None = None) -> datetime:
-    """The most recent weekday 15:30 IST at or before `now`, as an IST datetime.
-    Weekday-only: there is no exchange holiday calendar yet (SBC_Tool-anl)."""
+    """The most recent NSE session's 15:30 IST close at or before `now`.
+
+    Walks back over weekends AND exchange holidays via nse_calendar
+    (Trading_Bramha-99o) — the weekday-only version read fresh through a
+    holiday until the next weekday's close."""
+    import nse_calendar as cal
     now_ist = _aware(now or datetime.now(IST), local_tz).astimezone(IST)
-    d = now_ist.date()
-    if now_ist.time() < NSE_CLOSE:
-        d -= timedelta(days=1)
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
+    d = cal.prev_trading_day_on_or_before(now_ist.date())
+    if now_ist.date() == d and now_ist.time() >= NSE_CLOSE:
+        # Today's session has closed: the close that just happened is today's.
+        pass
+    elif now_ist.date() == d:
+        # Today is a session but still forming: last completed close is prior.
+        d = cal.last_trading_day(d)
     return datetime.combine(d, NSE_CLOSE, tzinfo=IST)
 
 

@@ -31,3 +31,9 @@ lxml>=5.0
 # already records twice above, after ephem and lxml. Declared now, before it
 # becomes a fourth "it works here" story.
 dash>=3.0
+
+# chart_server.py (the PWA on :5001, auto-started by the desk) is Flask +
+# flask-sock. Installed on this machine and undeclared — same pattern as
+# ephem/lxml/dash above. Declared now so a fresh env can actually serve charts.
+flask>=3.0
+flask-sock>=0.7

@@ -362,21 +362,15 @@ py -3 tools/scheduler_core.py register hidden_treasures_daily
 
 ---
 
-### 🟡 Low: Python Interpreter Path Mismatch
+### 🟢 Low: Python Interpreter Path Mismatch — RESOLVED 2026-12-08 (x0b)
 
-**Problem:** `scheduler_core.py` hardcodes:
-```python
-PYTHON_EXE = r"C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
-```
+**Was:** `scheduler_core.py` hardcoded `pythoncore-3.14-64` while
+`start_desk.bat` used a second install under `Programs\Python314`.
 
-But `start_desk.bat` uses:
-```batch
-set "PYTHON=C:\Users\Owner\AppData\Local\Programs\Python\Python314\python.exe"
-```
-
-**Impact:** Scheduled jobs may fail if wrong interpreter used
-
-**Fix:** Unify Python path across all configs
+**Now:** one interpreter — `pythoncore-3.14-64` — is referenced by every
+launcher, hook, test runner, the `py` registration and all scheduled `.bat`s.
+See [[wiki/analyses/Python-Environments]] (resolution note) and
+`tools/requirements.lock.txt`.
 
 ---
 
@@ -416,21 +410,11 @@ python scheduler_core.py status hidden_treasures_daily
 
 ---
 
-### Priority 2: Fix Python Path Inconsistency
+### ~~Priority 2: Fix Python Path Inconsistency~~ — DONE 2026-12-08 (x0b)
 
-**Action:** Unify Python interpreter path
-
-1. Choose one:
-   - `C:\Users\Owner\AppData\Local\Programs\Python\Python314\python.exe` (install)
-   - `C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe` (store)
-
-2. Update all references:
-   - `scheduler_core.py` line 40
-   - `start_desk.bat` line 8
-   - `scanner_daily.bat` line 2
-   - Any other hardcoded paths
-
-3. Use environment variable or config file for portability
+Chose `pythoncore-3.14-64`; every launcher, hook, test runner and the `py`
+registration now points at it, and `tools/requirements.lock.txt` pins the deps.
+The other install is orphaned and can be uninstalled.
 
 ---
 

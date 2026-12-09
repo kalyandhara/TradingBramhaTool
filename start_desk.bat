@@ -3,9 +3,11 @@ setlocal
 title Trading Bramha - Desk launcher
 set "REPO=%~dp0"
 set "PORT=8501"
-REM The interpreter .claude\launch.json uses. If Python moves, change it in BOTH
-REM (and in run_tests.bat, which a test asserts agrees with launch.json).
-set "PYTHON=C:\Users\Owner\AppData\Local\Programs\Python\Python314\python.exe"
+REM The ONE interpreter for desk AND jobs (x0b): the same pythoncore install
+REM every scheduled .bat uses, so a symbol cannot score differently live vs
+REM nightly. If Python moves, change it here, in start.bat, in
+REM .claude\launch.json and in run_tests.bat — they must agree.
+set "PYTHON=C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
 set "PYTHONIOENCODING=utf-8"
 
 REM ── B-84 ────────────────────────────────────────────────────────────────────

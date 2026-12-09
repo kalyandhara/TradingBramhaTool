@@ -38,6 +38,7 @@ import screener_pipeline as sp
 import symbol_directory as symdir
 import ew_module
 import scanner_templates as sc
+import scanner_daily_runner as sdr
 import timeframe_board as tfb
 import horizon_geometry as hgeo
 import opportunity_hub as oh
@@ -1189,10 +1190,10 @@ _NSE_TZ = "Asia/Kolkata"
 def _market_status() -> tuple[str, str, str]:
     """(state, dot_colour, label) for the NSE session, in IST.
 
-    HOLIDAY-UNAWARE, deliberately: this repo has no exchange holiday calendar,
-    and inventing one that silently goes stale is worse than a dot that reads
-    LIVE on Diwali. It answers "is it a weekday inside session hours", nothing
-    more. Anyone gating an order on this needs a real calendar first.
+    Holiday-aware via nse_calendar (Trading_Bramha-99o): a holiday now reads
+    CLOSED with the holiday's name instead of LIVE. Falls back to the old
+    weekday+hours answer if the calendar can't be imported, so a broken
+    calendar degrades to "probably open" rather than a dead ribbon.
     """
     from datetime import datetime as _dt, time as _t
     try:
@@ -1201,6 +1202,15 @@ def _market_status() -> tuple[str, str, str]:
     except Exception:
         return ("UNKNOWN", _T["absent"], "session unknown")
     hhmm = now.strftime("%H:%M")
+    try:
+        import nse_calendar as _cal
+        hol = _cal.holiday_name(now.date())
+        if hol is not None:
+            return ("CLOSED", _T["absent"], f"holiday · {hol} · {hhmm} IST")
+        if now.date().isoformat() in _cal.SPECIAL_SESSIONS:
+            return ("SPECIAL", _T["accent"], f"special session · {hhmm} IST")
+    except Exception:
+        pass
     if now.weekday() >= 5:
         return ("CLOSED", _T["absent"], f"weekend · {hhmm} IST")
     t = now.time()
@@ -6537,9 +6547,8 @@ if current_page == "Opportunity Hub":
                         except Exception:
                             _bench = None
                         with st.spinner(f"Running {oh_scanner} on {len(stocks)} leaders…"):
-                            _hits = sc.run_scanner(oh_scanner, stocks,
-                                                   _scanner_fetch_fn(oh_scanner),
-                                                   benchmark_df=_bench)
+                            _hits = sdr.scan_one(oh_scanner, stocks,
+                                                 _scanner_fetch_fn, _bench)
                         _ow = st.session_state.get("hub_overall_weights", OVERALL_WEIGHTS)
                         for _h in _hits:
                             try:
@@ -6582,8 +6591,11 @@ if current_page == "Scanner Hub":
     st.subheader("Scanner Hub")
     st.caption("Pre-built pattern scanners — choose a scanner, select a universe, run.")
     
-    # Beginner-friendly help
-    help_panels.render("scanner_hub")
+    # Beginner-friendly help — a help-panel glitch must not kill the page body.
+    try:
+        help_panels.render("scanner_hub")
+    except Exception as _exc:
+        _log.warning("scanner_hub help render failed: %s", _exc)
     # PR-2 · trade-plan coverage census. Wrapped so a help-panel glitch or a
     # corrupt census cache can never kill the rest of the Scanner Hub page.
     try:
@@ -6947,11 +6959,8 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
                     text=f"[{_pi}/{len(_pl_names)}] {_pname}…",
                 )
                 try:
-                    _pcards = sc.run_scanner(
-                        _pname, universe,
-                        _pl_fetch(_pname),
-                        benchmark_df=bench_df,
-                    )
+                    _pcards = sdr.scan_one(
+                        _pname, universe, _pl_fetch, bench_df)
                 except Exception:
                     _pcards = []
                 _pl_hits[_pname] = _pcards
@@ -7006,9 +7015,8 @@ div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"]
                 prog.empty()
             else:
                 with st.spinner(f"Running {selected_scanner} on {len(universe)} symbols…"):
-                    hits = sc.run_scanner(selected_scanner, universe,
-                                          _scanner_fetch_fn(selected_scanner),
-                                          benchmark_df=bench_df)
+                    hits = sdr.scan_one(selected_scanner, universe,
+                                        _scanner_fetch_fn, bench_df)
             # M1 — attach a cross-system Overall Rating to each hit once, here
             # at scan time (reuses the OHLCV the scanner just fetched — cached).
             # bench_df is the Nifty50 benchmark used for RS-based sub-scores.

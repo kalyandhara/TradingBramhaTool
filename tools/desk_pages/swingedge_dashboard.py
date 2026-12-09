@@ -28,6 +28,7 @@ import streamlit as st
 
 import report_style as rs
 import scanner_templates as sc
+import scanner_daily_runner as sdr
 import symbol_directory as symdir
 import ui_tables as uit
 
@@ -529,8 +530,8 @@ def render() -> None:
                 bench_df = _benchmark_df()
                 with st.spinner(f"Running {scanner_name} over {len(universe)} symbols…"):
                     try:
-                        hits = sc.run_scanner(scanner_name, universe, _fetch_fn_for(scanner_name),
-                                              benchmark_df=bench_df)
+                        hits = sdr.scan_one(scanner_name, universe, _fetch_fn_for,
+                                            bench_df)
                     except Exception as exc:
                         hits = []
                         st.error(f"Scan failed: {exc}")

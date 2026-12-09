@@ -119,3 +119,37 @@ def test_backfill_skips_runs_the_wrapper_already_recorded(mem, monkeypatch):
     assert ja.backfill() == {"filings_watch": 1}
     starts = [r[0] for r in mem.execute("SELECT started_at FROM job_runs ORDER BY 1")]
     assert starts == ["2026-10-29T12:00:00", "2026-10-29T12:30:01"]
+
+
+# ── 5d5: running row, timeout, UTC ───────────────────────────────────────────
+def test_run_leaves_no_running_row_after_finish(mem):
+    ja.run_wrapped("j", _py("print('ok')"), out=io.StringIO())
+    row = dict(mem.execute("SELECT * FROM job_runs").fetchone())
+    assert row["outcome"] == "ok" and row["ended_at"] is not None
+    assert row["started_utc"] is not None and row["ended_utc"] is not None
+    assert row["started_utc"].endswith("+00:00")
+
+
+def test_running_row_is_updated_not_duplicated(mem):
+    # A second run of the same job writes its own row; the first is finished.
+    ja.run_wrapped("j", _py("print('one')"), out=io.StringIO())
+    ja.run_wrapped("j", _py("print('two')"), out=io.StringIO())
+    rows = mem.execute("SELECT outcome FROM job_runs ORDER BY started_at").fetchall()
+    assert [r[0] for r in rows] == ["ok", "ok"]
+    assert mem.execute("SELECT COUNT(*) FROM job_runs WHERE outcome='running'").fetchone()[0] == 0
+
+
+def test_timeout_kills_and_records_failed(mem):
+    import time
+    t0 = time.time()
+    code = ja.run_wrapped("j", _py("import time; time.sleep(30)"),
+                          out=io.StringIO(), timeout_s=1)
+    assert code == 124 and time.time() - t0 < 20
+    row = dict(mem.execute("SELECT * FROM job_runs").fetchone())
+    assert row["outcome"] == "FAILED" and "TIMEOUT" in row["result"]
+
+
+def test_started_at_has_microseconds_for_dst_uniqueness(mem):
+    ja.run_wrapped("j", _py("pass"), out=io.StringIO())
+    started = mem.execute("SELECT started_at FROM job_runs").fetchone()[0]
+    assert "." in started   # microsecond precision survives the repeated hour

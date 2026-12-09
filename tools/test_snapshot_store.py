@@ -99,10 +99,15 @@ ET = ZoneInfo("America/New_York")
     ("2026-09-25T16:30:00", "2026-09-28T06:30:00", True),
     # Thu 16:30 EDT run, checked Saturday → stale (Friday closed)
     ("2026-09-24T16:30:00", "2026-09-26T12:00:00", True),
-    # winter (EST, IST = ET + 10:30): Mon 16:30 EST run, Tue 04:50 EST → fresh,
-    ("2026-11-23T16:30:00", "2026-11-24T04:50:00", False),
-    # ... Tue 05:10 EST (15:40 IST) → stale
-    ("2026-11-23T16:30:00", "2026-11-24T05:10:00", True),
+    # winter (EST, IST = ET + 10:30): Fri 16:30 EST run (Sat 03:00 IST), Mon
+    # 04:50 EST (15:20 IST, Mon not closed) → fresh,
+    ("2026-11-20T16:30:00", "2026-11-23T04:50:00", False),
+    # ... Mon 05:10 EST (15:40 IST, Mon closed) → stale
+    ("2026-11-20T16:30:00", "2026-11-23T05:10:00", True),
+    # holiday (Trading_Bramha-99o): Tue 2026-11-24 is Guru Nanak Jayanti — a
+    # Mon-evening run is still fresh on the holiday (no session closed since),
+    # where the weekday-only rule would have walked to Friday and called it stale
+    ("2026-11-23T16:30:00", "2026-11-24T05:10:00", False),
 ])
 def test_is_stale_uses_last_nse_close_in_ist(run_at, now, stale):
     m = store.SnapshotMeta(name="x", run_date=run_at[:10], run_at=run_at,

@@ -13,7 +13,7 @@ Reuses `tour_base_rates.detector_events` for point-in-time event detection so th
 event set is identical to B-186; only the statistic changes.
 
 Run (Python 3.14, which has pandas/numpy/scipy/yfinance + network):
-    C:\\Users\\Owner\\AppData\\Local\\Programs\\Python\\Python314\\python.exe -X utf8 tools/b186b_market_adjusted.py --panel 300
+    py -3 -X utf8 tools/b186b_market_adjusted.py --panel 300
 """
 from __future__ import annotations
 

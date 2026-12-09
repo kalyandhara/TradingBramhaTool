@@ -62,6 +62,29 @@ function sessionOpen(market, now = new Date()) {
   return dow >= 1 && dow <= 5 && mins >= NSE_OPEN && mins <= NSE_CLOSE;
 }
 
+// ── Holiday-aware gate (Trading_Bramha-99o) ──────────────────────────────────
+// sessionOpen above is the weekday+clock FALLBACK. The authoritative answer
+// comes from the chart server's /api/nse_session, which reads nse_calendar.py
+// — holidays and Muhurat sessions included. If the server can't answer (it's
+// down, or the route errors), we degrade to the old rule rather than going
+// blind: a closed-day poll is cheap, a missed session is not.
+async function nseSessionInfo(server) {
+  try {
+    const r = await fetch(`${server}/api/nse_session`);
+    if (r.ok) {
+      const d = await r.json();
+      if (typeof d.open === 'boolean') return d;
+    }
+  } catch { /* fall through to the weekday rule */ }
+  return null;
+}
+
+function sessionGate(market, nseInfo, now = new Date()) {
+  if (market !== 'NSE') return true;
+  if (nseInfo && typeof nseInfo.open === 'boolean') return nseInfo.open;
+  return sessionOpen(market, now);
+}
+
 async function fetchBars(server, symbol, tf, bars) {
   const url = `${server}/api/ohlcv?symbol=${encodeURIComponent(symbol)}`
     + `&timeframe=${encodeURIComponent(tf)}&bars=${bars}`;
@@ -198,9 +221,11 @@ async function pass(cfg, statePath, feedPath) {
   const passAlerts = [];
   let checked = 0, fired = 0, errs = 0, firstErr = '', attempted = 0, closed = 0;
 
+  const nseInfo = await nseSessionInfo(cfg.server);
+
   for (const w of cfg.watch) {
     const key = `${w.symbol}|${w.tf}`;
-    if (!sessionOpen(marketOf(w))) { closed++; continue; }
+    if (!sessionGate(marketOf(w), nseInfo)) { closed++; continue; }
     attempted++;
     let bars;
     try { bars = await fetchBars(cfg.server, w.symbol, w.tf, w.bars || 400); }
@@ -276,4 +301,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { marketOf, sessionOpen };
+module.exports = { marketOf, sessionOpen, sessionGate, nseSessionInfo };

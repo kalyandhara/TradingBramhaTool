@@ -1619,6 +1619,30 @@ def api_tick():
     return jsonify({"symbol": symbol, "price": price})
 
 
+@app.route("/api/nse_session")
+def api_nse_session():
+    """Is the NSE session open right now? Single source: nse_calendar.
+
+    alert_watcher.js polls this once per pass so its session gate knows
+    holidays and Muhurat sessions, not just weekday+clock (99o). `open` is
+    the authoritative answer; `holiday`/`special` explain a closed result.
+    """
+    try:
+        import nse_calendar as cal
+        now = cal.now_ist()
+        d = now.date()
+        return jsonify({
+            "open": cal.is_session_open(now),
+            "date": d.isoformat(),
+            "weekday": d.weekday(),
+            "holiday": cal.holiday_name(d),
+            "special": d.isoformat() in cal.SPECIAL_SESSIONS,
+            "trading_day": cal.is_trading_day(d),
+        })
+    except Exception as exc:  # calendar missing/corrupt — caller falls back
+        return jsonify({"open": None, "error": str(exc)}), 200
+
+
 @app.route("/api/delta_profile")
 def api_delta_profile():
     """Real buy/sell volume by price for a Hyperliquid coin.

@@ -30,6 +30,35 @@ def render() -> None:
         job_history.render()
 
 
+def _render_chain_steps() -> None:
+    """Per-step toggles for the EOD Chain (Trading_Bramha-5d5).
+
+    Writes eod_chain.STEPS_SETTING — the chain skips unchecked steps. This is
+    the chain's OWN switch: it does not touch the ten member tasks, which stay
+    registered and runnable on their own (or disabled individually via the
+    Enable/Disable button on their cards).
+    """
+    import eod_chain as chain
+    enabled = set(chain.enabled_steps())
+    with st.expander("Chain steps — untick to skip a step", expanded=False):
+        st.caption(
+            "Order is the data dependency: scanner → shortlist → digest. "
+            "Unchecked steps are skipped by the chain; their own scheduled "
+            "tasks are unaffected.")
+        cols = st.columns(2)
+        chosen: list[str] = []
+        for i, step in enumerate(chain.STEPS):
+            with cols[i % 2]:
+                if st.checkbox(step, value=step in enabled,
+                               key=f"eod_step_{step}"):
+                    chosen.append(step)
+        if st.button("Save chain steps", key="eod_steps_save"):
+            db.set_setting(chain.STEPS_SETTING, ",".join(chosen))
+            st.success(f"Chain steps saved — {len(chosen)}/{len(chain.STEPS)} enabled. "
+                       "They apply on the next chain run.")
+            st.rerun()
+
+
 def _render_jobs() -> None:
     st.caption(
         "Batch jobs registered as Windows Scheduled Tasks. **Register / Remove / "
@@ -88,6 +117,7 @@ def _render_jobs() -> None:
                 _sched_kw = dict(time=_v_t)
 
             _b = st.columns(4)
+            _task_off = str(_stt.get("state", "")).strip().lower() == "disabled"
             if _b[0].button("Register / Update", key=f"sch_{_jid}_reg", type="primary",
                             disabled=not sched.SCHTASKS_AVAILABLE):
                 _ok, _msg = sched.register(_job, **_sched_kw)
@@ -103,6 +133,15 @@ def _render_jobs() -> None:
             if _b[2].button("Remove", key=f"sch_{_jid}_del", disabled=not _reg):
                 _ok, _msg = sched.remove(_job)
                 (st.success if _ok else st.warning)(_msg); st.rerun()
+            if _b[3].button("Enable" if _task_off else "Disable",
+                            key=f"sch_{_jid}_tgl", disabled=not _reg,
+                            help="schtasks /change — keeps the task registered; "
+                                 "a disabled task simply never fires."):
+                _ok, _msg = sched.enable(_job, on=_task_off)
+                (st.success if _ok else st.error)(_msg); st.rerun()
+
+            if _jid == "eod_chain":
+                _render_chain_steps()
 
             with st.expander("Log tail", expanded=False):
                 st.code(sched.tail_log(_job, 40), language=None)

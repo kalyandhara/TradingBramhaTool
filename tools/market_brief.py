@@ -277,9 +277,9 @@ def build_brief(*, when: dt.datetime | None = None,
                else {"sectors": [], "red": 0, "total": 0, "coverage": {}, "error": None})
 
     # The astro layer is OPTIONAL and must not be able to take down the market
-    # half. `panchang` needs `ephem`, and this repo runs two separate Python 3.14
-    # installs — the dashboard's `pythoncore-3.14-64` and a second
-    # `Programs\Python\Python314` — which do not have the same packages. A hard
+    # half. `panchang` needs `ephem`; since x0b there is ONE interpreter for
+    # desk and jobs, but a fresh env or a partial `pip install -r` can still
+    # lack it. A hard
     # import here meant a missing `ephem` produced "Brief build failed" and no
     # quotes, no breadth, nothing: an optional dependency erasing the whole card.
     # `astro_trading` already models this correctly with its HAS_EPHEM flag.
@@ -289,9 +289,8 @@ def build_brief(*, when: dt.datetime | None = None,
         import panchang as pn
         pan = pn.panchang(when.date(), now=when)
     except ImportError as exc:
-        pan_error = (f"panchang unavailable — {exc}. Install into the interpreter "
-                     f"running this app (see analyses/Intraday-Store for the "
-                     f"two-interpreter hazard).")
+        pan_error = (f"panchang unavailable — {exc}. Install into the repo "
+                     f"interpreter: pip install -r tools/requirements_pipeline.txt")
     except Exception as exc:
         pan_error = f"panchang failed — {type(exc).__name__}: {exc}"
 

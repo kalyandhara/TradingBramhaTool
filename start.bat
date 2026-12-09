@@ -3,7 +3,8 @@ setlocal
 title Trading Bramha Dashboard launcher
 set "REPO=%~dp0"
 set "PORT=8050"
-set "PYTHON=C:\Users\Owner\AppData\Local\Programs\Python\Python314\python.exe"
+REM Same interpreter as start_desk.bat and the scheduled jobs (x0b).
+set "PYTHON=C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
 set "PYTHONIOENCODING=utf-8"
 
 echo ==================================================

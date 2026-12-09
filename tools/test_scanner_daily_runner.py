@@ -58,5 +58,41 @@ def test_run_records_failed_scanners(monkeypatch):
     monkeypatch.setattr(r.sc, "run_scanner", fake_run)
     failed: set[str] = set()
     out = r.run(["__ok", "__bad"], ["A"], failed=failed)
-    assert out == {"__ok": [{"symbol": "A"}], "__bad": []}
+    # yt8: scan_one annotates hits (scanner/has_plan/plan_coverage) — assert on
+    # the fields that matter rather than exact dict equality.
+    assert out["__bad"] == []
+    assert out["__ok"][0]["symbol"] == "A"
+    assert out["__ok"][0]["scanner"] == "__ok"
     assert failed == {"__bad"}
+
+
+def test_run_accepts_shared_router_and_bench(monkeypatch):
+    """4s6: the batch runner injects ONE router + bench across its batches;
+    run() must use them instead of building its own."""
+    class _Router:
+        misses = 0
+        def __call__(self, name): return "FETCH"
+    bench = object()
+    monkeypatch.setitem(r.sc.SCANNERS, "__ok", object())
+    seen = {}
+    def fake_run(name, universe, fetch, benchmark_df=None):
+        seen["fetch"] = fetch
+        seen["bench"] = benchmark_df
+        return [{"symbol": "A"}]
+    monkeypatch.setattr(r.sc, "run_scanner", fake_run)
+    router = _Router()
+    out = r.run(["__ok"], ["A"], router=router, bench=bench)
+    assert out["__ok"][0]["symbol"] == "A"
+    assert out["__ok"][0]["has_plan"] is False
+    assert seen == {"fetch": "FETCH", "bench": bench}
+
+
+def test_run_names_progress_off_for_batch_subsets(monkeypatch):
+    """run_names is the shared core; progress=False keeps batch logs clean."""
+    class _Router:
+        misses = 0
+        def __call__(self, name): return None
+    monkeypatch.setitem(r.sc.SCANNERS, "__ok", object())
+    monkeypatch.setattr(r.sc, "run_scanner", lambda *a, **k: [])
+    out = r.run_names(["__ok"], ["A"], _Router(), None, progress=False)
+    assert out == {"__ok": []}

@@ -280,6 +280,23 @@ JOBS: dict[str, JobSpec] = {
         # that morning's 09:08 auction snapshot then.
         default_time="10:00",
     ),
+    "eod_chain": JobSpec(
+        id="eod_chain",
+        label="EOD Chain (all evening jobs, in order)",
+        desc="Runs the whole after-close sequence SEQUENTIALLY through each "
+             "job's own .bat — equity snapshot, scanner, opportunity shortlist, "
+             "sentiment, report snapshots, hidden treasures, growth, rec audit, "
+             "rec rescore, digest — instead of relying on clock offsets that "
+             "let the scanner overrun into the shortlist (F-14) and stampede "
+             "on catch-up (P12). Each step still records its own job_runs row; "
+             "the chain records one too. When enabled, the individual evening "
+             "tasks it replaces should be Disabled.",
+        task_name="TradingBramha-EodChain",
+        kind="daily",
+        command=f'"{PYTHON_EXE}" -X utf8 "{HERE / "eod_chain.py"}"',
+        # First in line: the whole chain replaces the 16:10-17:45 offsets.
+        default_time="16:05",
+    ),
     "daily_digest": JobSpec(
         id="daily_digest",
         label="Daily Digest Email",
@@ -501,6 +518,20 @@ def remove(job: JobSpec) -> tuple[bool, str]:
     if res.returncode == 0:
         return True, "Task removed."
     return False, (res.stderr or res.stdout or "not found").strip()
+
+
+def enable(job: JobSpec, on: bool = True) -> tuple[bool, str]:
+    """Enable/disable the scheduled task without removing it (5d5 chain toggle).
+
+    `/change /disable` keeps the task registered — it just never fires — which
+    is exactly what 'deactivate the chain but keep the config' needs, and what
+    disabling the chain's ten member tasks individually looks like.
+    """
+    flag = "/enable" if on else "/disable"
+    res = _schtasks(["schtasks", "/change", "/tn", job.task_name, flag])
+    if res.returncode == 0:
+        return True, f"Task {'enabled' if on else 'disabled'}."
+    return False, (res.stderr or res.stdout or "change failed").strip()
 
 
 def run_now(job: JobSpec) -> tuple[bool, str]:

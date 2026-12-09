@@ -295,6 +295,7 @@ class AstroIndicators:
 
     def _ephem_to_datetime(self, ephem_date) -> datetime:
         """Convert ephem date to Python datetime (UTC)."""
+        import ephem
         ts = ephem.Date(ephem_date)
         return datetime.utcfromtimestamp(ts.timestamp()).replace(tzinfo=pytz.UTC)
 

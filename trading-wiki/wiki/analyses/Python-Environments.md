@@ -4,7 +4,7 @@ category: analysis
 tags: [infrastructure, environment, dependencies, ephem, streamlit, verification, gotcha, stale-claim-corrected]
 timeframe: n/a
 created: 2026-08-09
-updated: 2026-09-15
+updated: 2026-12-08
 sources: 0
 related:
   - concepts/Panchang.md
@@ -13,6 +13,16 @@ related:
 ---
 
 # Analysis: Two Python interpreters, different packages — 2026-08-09
+
+> [!success] RESOLVED 2026-12-08 (bead x0b) — there is now ONE interpreter
+> `pythoncore-3.14-64` is the single repo interpreter: every scheduled `.bat`,
+> `start_desk.bat`, `start.bat`, `.claude/launch.json`, the pre-commit hook,
+> `run_tests.bat` and the `py` launcher registration all point at it. The
+> version skew is gone — desk and jobs both run yfinance 1.6.0, and streamlit
+> was upgraded 1.57 → 1.68 to satisfy the `>=1.64` floor. `requirements.lock.txt`
+> pins the direct deps exactly. The second install is orphaned (nothing
+> references it) and can be uninstalled. The history below is kept because the
+> failure it records is why dependency declarations exist at all.
 
 ## Thesis
 

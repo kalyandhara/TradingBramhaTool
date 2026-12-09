@@ -3,31 +3,29 @@ setlocal
 title Trading Bramha - test suite
 cd /d "%~dp0"
 
-REM ── B-83 ────────────────────────────────────────────────────────────────────
+REM ── B-83 / x0b ──────────────────────────────────────────────────────────────
 REM
-REM The suite passed under exactly ONE of the three Pythons on this machine and
-REM nothing invoked it. The other two are not hypothetical:
-REM
-REM   Programs\Python314        runs the dashboard (.claude/launch.json)  + pytest
-REM   Python\pythoncore-3.14-64 runs the SCHEDULED JOBS (the .bat files)  - no pytest
-REM   hermes-agent\venv         what a bare `python` resolves to          - no pandas
-REM
-REM So `python -m pytest` in a shell is a coin toss, and the one it most often
-REM lands on cannot import pandas. This file removes the choice.
+REM There is now ONE interpreter for this repo: the pythoncore install that
+REM every scheduled .bat, start_desk.bat, start.bat, .claude\launch.json and the
+REM `py` launcher all point at (x0b). Before that, the desk and the jobs ran on
+REM two different Python 3.14 installs with different yfinance versions — the
+REM same symbol could fetch and score differently live vs nightly.
 REM
 REM Usage:
 REM   run_tests.bat                     the whole suite
 REM   run_tests.bat tools\test_pcr*.py  anything after the name goes to pytest
-REM   run_tests.bat --batch             ALSO report on the scheduled-job interpreter
+REM   run_tests.bat --batch             accepted for compat; same interpreter
+REM                                     now, so it just runs the suite again
 REM
-REM --batch exists because the code that runs unattended every evening is never
-REM exercised under the interpreter that runs it, and that interpreter carries a
-REM different yfinance (1.6.0 vs 1.4.1 - see analyses/Python-Environments). It is
-REM a REPORT, never a gate: a dev dependency missing on a second interpreter must
-REM not fail a run that is otherwise green.
+REM The lock file tools\requirements.lock.txt is `pip freeze` of THIS
+REM interpreter — regenerate it after any deliberate dependency change:
+REM   "%PY%" -m pip freeze > tools\requirements.lock.txt
 
-set "PY_TEST=C:\Users\Owner\AppData\Local\Programs\Python\Python314\python.exe"
-set "PY_BATCH=C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
+REM PY_TEST must stay a LITERAL path — test_test_runner.py parses this file and
+REM asserts it agrees with .claude\launch.json and the pre-commit hook.
+set "PY=C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
+set "PY_TEST=C:\Users\Owner\AppData\Local\Python\pythoncore-3.14-64\python.exe"
+set "PY_BATCH=%PY%"
 set "PYTHONIOENCODING=utf-8"
 
 REM Strip --batch out of the arguments; everything else is pytest's.
@@ -49,16 +47,16 @@ goto parse_args
 :args_done
 
 if not exist "%PY_TEST%" (
-    echo [!] Test interpreter not found:
+    echo [!] The repo interpreter was not found:
     echo     %PY_TEST%
-    echo     This is the one .claude\launch.json uses to run the dashboard.
-    echo     If Python moved, update this file AND launch.json together.
+    echo     If Python moved, update this file, start_desk.bat, start.bat,
+    echo     .claude\launch.json and every tools\*.bat together.
     exit /b 9
 )
 
 "%PY_TEST%" -c "import pytest" 2>nul
 if errorlevel 1 (
-    echo [!] pytest is not installed in the test interpreter.
+    echo [!] pytest is not installed in the repo interpreter.
     echo     Install it with:
     echo         "%PY_TEST%" -m pip install -r tools\requirements_dev.txt
     exit /b 9
@@ -77,17 +75,7 @@ exit /b %RC%
 
 :batch_report
 echo.
-echo === also under the scheduled-job interpreter: %PY_BATCH%
-if not exist "%PY_BATCH%" (
-    echo     [skip] not found on this machine.
-    goto :eof
-)
-"%PY_BATCH%" -c "import pytest" 2>nul
-if errorlevel 1 (
-    echo     [gap] no pytest here, so the interpreter that runs the nightly jobs
-    echo           is never tested. Install with:
-    echo               "%PY_BATCH%" -m pip install -r tools\requirements_dev.txt
-    goto :eof
-)
+echo === --batch: single interpreter since x0b, running the same suite again
+echo     %PY_BATCH%
 "%PY_BATCH%" -m pytest%ARGS%
 goto :eof

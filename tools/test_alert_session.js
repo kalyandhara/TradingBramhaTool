@@ -44,3 +44,21 @@ test('the gate does not move when US clocks change on Nov 1', () => {
 test('crypto is never gated', () => {
   assert.ok(sessionOpen('24X7', at('2026-10-31T05:00:00Z')));
 });
+
+// ── Holiday-aware gate (99o) ────────────────────────────────────────────────
+const { sessionGate } = require('./alert_watcher.js');
+
+test('server answer wins over the weekday rule', () => {
+  // Tuesday 2026-11-24 is Guru Nanak Jayanti — a holiday. Weekday rule says
+  // "in window => open"; the calendar says closed, and closed must win.
+  const holiday = { open: false, holiday: 'Prakash Gurpurb Sri Guru Nanak Dev' };
+  assert.ok(!sessionGate('NSE', holiday, at('2026-11-24T05:00:00Z')));   // 10:30 IST Tue
+  const trading = { open: true };
+  assert.ok(sessionGate('NSE', trading, at('2026-11-24T05:00:00Z')));
+});
+
+test('server unreachable falls back to the weekday rule', () => {
+  assert.ok(sessionGate('NSE', null, at('2026-10-29T05:00:00Z')));   // Thu 10:30 IST
+  assert.ok(!sessionGate('NSE', null, at('2026-10-31T05:00:00Z')));  // Sat
+  assert.ok(sessionGate('24X7', null, at('2026-10-31T05:00:00Z')));  // crypto ungated
+});

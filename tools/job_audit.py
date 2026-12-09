@@ -42,7 +42,7 @@ import subprocess
 import sys
 from collections import deque
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -57,8 +57,10 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS job_runs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id      TEXT NOT NULL,
-    started_at  TEXT NOT NULL,          -- local ISO time, second precision
+    started_at  TEXT NOT NULL,          -- local ISO time, microsecond precision
     ended_at    TEXT,
+    started_utc TEXT,                   -- UTC ISO (99o/5d5): DST-safe reference
+    ended_utc   TEXT,
     duration_s  REAL,
     exit_code   INTEGER,
     outcome     TEXT NOT NULL,          -- ok | FAILED | running | no-end (backfill)
@@ -76,11 +78,25 @@ def _conn():
     import portfolio_db as db
     conn = db.get_connection()
     conn.executescript(_SCHEMA)
+    _migrate(conn)
     return conn
 
 
+def _migrate(conn) -> None:
+    """Add columns the CREATE TABLE above cannot retrofit (99o/5d5)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(job_runs)")}
+    for col in ("started_utc", "ended_utc"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE job_runs ADD COLUMN {col} TEXT")
+    conn.commit()
+
+
 def _now() -> datetime:
-    return datetime.now().replace(microsecond=0)
+    # Microseconds kept (5d5): the UNIQUE(job_id, started_at) key must survive
+    # the DST fall-back repeated hour — two runs an hour apart at the same
+    # wall-clock second would collide at second precision and the second run
+    # would be silently dropped (Nov-23 audit F-15).
+    return datetime.now()
 
 
 @dataclass
@@ -122,16 +138,25 @@ def pick_result(lines: Iterable[str]) -> str | None:
     return out[:RESULT_MAX] if out else None
 
 
+def _utc(dt: datetime | None) -> str | None:
+    """UTC ISO for a naive-local or aware datetime; naive is read as machine-local."""
+    if dt is None:
+        return None
+    return dt.astimezone(timezone.utc).isoformat()
+
+
 def record(run: Run, conn=None) -> None:
     own = conn is None
     conn = conn or _conn()
     try:
         conn.execute(
-            "INSERT OR IGNORE INTO job_runs (job_id, started_at, ended_at, duration_s, "
-            "exit_code, outcome, result, log_tail, source, host) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO job_runs (job_id, started_at, ended_at, "
+            "started_utc, ended_utc, duration_s, exit_code, outcome, result, "
+            "log_tail, source, host) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (run.job_id, run.started_at.isoformat(),
              run.ended_at.isoformat() if run.ended_at else None,
+             _utc(run.started_at), _utc(run.ended_at),
              run.duration_s, run.exit_code, run.outcome, run.result,
              run.log_tail, run.source, socket.gethostname()))
         conn.commit()
@@ -140,15 +165,94 @@ def record(run: Run, conn=None) -> None:
             conn.close()
 
 
+# ── running row + finish (5d5: hung jobs must be visible, not silent) ────────
+def record_start(run: Run) -> int | None:
+    """Insert the 'running' row BEFORE the child starts; returns its rowid.
+
+    A job that hangs now leaves a visible 'running' row instead of nothing —
+    Scheduler Hub and `recent` can show a job that never ended. Returns None
+    when the insert was ignored (a same-second collision), in which case the
+    caller falls back to a plain record() at the end.
+    """
+    own = True
+    conn = _conn()
+    try:
+        before = conn.total_changes
+        conn.execute(
+            "INSERT OR IGNORE INTO job_runs (job_id, started_at, ended_at, "
+            "started_utc, duration_s, exit_code, outcome, result, log_tail, "
+            "source, host) VALUES (?,?,?,?,NULL,NULL,'running',NULL,NULL,?,?)",
+            (run.job_id, run.started_at.isoformat(), _utc(run.started_at),
+             run.source, socket.gethostname()))
+        conn.commit()
+        if conn.total_changes == before:
+            return None
+        return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def record_end(rowid: int | None, run: Run) -> None:
+    """Fill in the running row (or record afresh when there was no rowid)."""
+    if rowid is None:
+        record(run)
+        return
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE job_runs SET ended_at=?, ended_utc=?, duration_s=?, "
+            "exit_code=?, outcome=?, result=?, log_tail=? WHERE id=?",
+            (run.ended_at.isoformat() if run.ended_at else None,
+             _utc(run.ended_at), run.duration_s, run.exit_code, run.outcome,
+             run.result, run.log_tail, rowid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # ── the wrapper ──────────────────────────────────────────────────────────────
-def run_wrapped(job_id: str, cmd: list[str], *, out=None) -> int:
-    """Run `cmd`, tee its output to `out`, record the run, return its exit code."""
+def run_wrapped(job_id: str, cmd: list[str], *, out=None,
+                timeout_s: float | None = None) -> int:
+    """Run `cmd`, tee its output to `out`, record the run, return its exit code.
+
+    `timeout_s` (5d5): a hung job is killed after that many seconds and the
+    run records FAILED with a TIMEOUT result — before this, a hang held the
+    scheduled task for its full 72h ExecutionTimeLimit while IgnoreNew
+    silently skipped every later trigger (Nov-23 audit F-16).
+    """
+    import threading
     out = out or sys.stdout
     started = _now()
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     results: list[str] = []
+    timed_out = False
+
+    # The 'running' row goes in BEFORE the child starts so a hang is visible.
+    rowid = None
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        rowid = record_start(Run(job_id=job_id, started_at=started, ended_at=None,
+                                 exit_code=None, outcome="running", source="wrapper"))
+    except Exception:
+        rowid = None                       # audit must never break the job
+
+    proc = None
+    timer = None
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+        if timeout_s:
+            def _kill():
+                nonlocal timed_out
+                timed_out = True
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            timer = threading.Timer(timeout_s, _kill)
+            timer.daemon = True
+            timer.start()
         assert proc.stdout is not None
         for raw in proc.stdout:
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
@@ -165,12 +269,23 @@ def run_wrapped(job_id: str, cmd: list[str], *, out=None) -> int:
         out.write(msg + "\n")
         tail.append(msg)
         code = 127
-    run = Run(job_id=job_id, started_at=started, ended_at=_now(), exit_code=code,
+    finally:
+        if timer is not None:
+            timer.cancel()
+
+    ended = _now()
+    if timed_out:
+        msg = f"TIMEOUT after {timeout_s:.0f}s — process killed"
+        out.write(msg + "\n")
+        tail.append(msg)
+        code = 124
+    run = Run(job_id=job_id, started_at=started, ended_at=ended, exit_code=code,
               outcome=outcome_of(code),
-              result=pick_result(results or list(tail)),
+              result=(f"TIMEOUT after {timeout_s:.0f}s" if timed_out
+                      else pick_result(results or list(tail))),
               log_tail="\n".join(tail) if code != 0 else None)
     try:
-        record(run)
+        record_end(rowid, run)
     except Exception as exc:                 # never fail the job over the audit
         sys.stderr.write(f"[job_audit] could not record run: {exc}\n")
     return code
@@ -283,7 +398,15 @@ def today_board(rows: list[dict], job_ids: Iterable[str],
 def main(argv: list[str]) -> int:
     if len(argv) >= 4 and argv[1] == "run" and "--" in argv:
         i = argv.index("--")
-        return run_wrapped(argv[2], argv[i + 1:])
+        # Optional `--timeout SECONDS` anywhere before the `--` separator.
+        timeout_s = None
+        args = argv[2:i]
+        if "--timeout" in args:
+            j = args.index("--timeout")
+            if j + 1 < len(args):
+                timeout_s = float(args[j + 1])
+                del args[j:j + 2]
+        return run_wrapped(argv[2], argv[i + 1:], timeout_s=timeout_s)
     if len(argv) >= 2 and argv[1] == "backfill":
         for jid, n in backfill().items():
             print(f"{jid:<24} {n} run(s) imported")

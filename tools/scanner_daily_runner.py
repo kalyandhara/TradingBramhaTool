@@ -109,41 +109,75 @@ def build_universe(mode: str, top_n: int) -> list[str]:
     raise ValueError(f"unknown universe mode {mode!r}")
 
 
+def scan_one(name: str, universe: list[str], router, bench) -> list[dict]:
+    """One scanner over the universe through the shared fetch router.
+
+    The single executor every scan path shares (4s6/yt8): the nightly runner,
+    the batch runner's per-batch calls, the Hub's interactive scans and the
+    SwingEdge desk all go through here, so `needs_full_history` routing, the
+    one-frame-per-symbol cache and the ScanResult annotation (scanner /
+    has_plan / plan_coverage) cannot drift between paths again.
+    """
+    hits = sc.run_scanner(name, universe, router(name), benchmark_df=bench)
+    try:
+        import scan_result
+        return scan_result.annotate(name, hits)
+    except Exception:
+        return hits
+
+
+def run_names(names: list[str], universe: list[str], router, bench: pd.DataFrame | None,
+              *, failed: set[str] | None = None,
+              progress: bool = True) -> dict[str, list[dict]]:
+    """Run each name in `names` through `scan_one`. One broken scanner never
+    kills the run — it gets `[]` and lands in `failed` so it is not published
+    as a real zero-hit run."""
+    out: dict[str, list[dict]] = {}
+    for i, name in enumerate(names, 1):
+        if name not in sc.SCANNERS:
+            if progress:
+                log.warning("[%d/%d] %s: not a registered scanner, skipped",
+                            i, len(names), name)
+            continue
+        try:
+            hits = scan_one(name, universe, router, bench)
+            out[name] = hits
+            if progress:
+                log.info("[%d/%d] %s: %d hits", i, len(names), name, len(hits))
+        except Exception as exc:
+            out[name] = []
+            if failed is not None:
+                failed.add(name)
+            log.error("[%d/%d] %s: ERROR %s", i, len(names), name, exc,
+                      exc_info=True)
+    if progress:
+        log.info("Fetched %d distinct symbol-frames for %d scanners "
+                 "(one download per symbol, not one per scanner)",
+                 router.misses, len(names))
+    return out
+
+
 def run(scanners: list[str], universe: list[str], *,
-        days: int = DEFAULT_DAYS, failed: set[str] | None = None) -> dict[str, list[dict]]:
+        days: int = DEFAULT_DAYS, failed: set[str] | None = None,
+        router=None, bench=None) -> dict[str, list[dict]]:
     """Run each scanner over `universe`. One broken scanner never kills the run.
 
     A scanner that raises still gets `[]` in the result (the JSON snapshot keeps
     every section), and its name goes into `failed` so it is not published as
     a real zero-hit run.
-    """
-    router = _FetchRouter(days=days)
-    try:
-        bench = sp.fetch_nifty50(days=days)
-    except Exception as exc:
-        log.warning("benchmark fetch failed (%s) - RS falls back to absolute return", exc)
-        bench = None
 
-    out: dict[str, list[dict]] = {}
-    for i, name in enumerate(scanners, 1):
-        if name not in sc.SCANNERS:
-            log.warning("[%d/%d] %s: not a registered scanner, skipped",
-                        i, len(scanners), name)
-            continue
+    `router`/`bench` may be supplied by a caller that already built them (the
+    batch runner shares ONE router across its batches so frames are fetched
+    once per symbol for the whole run, not once per batch).
+    """
+    router = router if router is not None else _FetchRouter(days=days)
+    if bench is None:
         try:
-            hits = sc.run_scanner(name, universe, router(name), benchmark_df=bench)
-            out[name] = hits
-            log.info("[%d/%d] %s: %d hits", i, len(scanners), name, len(hits))
+            bench = sp.fetch_nifty50(days=days)
         except Exception as exc:
-            out[name] = []
-            if failed is not None:
-                failed.add(name)
-            log.error("[%d/%d] %s: ERROR %s", i, len(scanners), name, exc,
-                      exc_info=True)
-    log.info("Fetched %d distinct symbol-frames for %d scanners "
-             "(one download per symbol, not one per scanner)",
-             router.misses, len(scanners))
-    return out
+            log.warning("benchmark fetch failed (%s) - RS falls back to absolute return", exc)
+            bench = None
+    return run_names(scanners, universe, router, bench, failed=failed)
 
 
 def save(payload: dict[str, list[dict]], meta: dict, dest: Path | None = None) -> Path:
@@ -219,13 +253,19 @@ def main(argv: list[str] | None = None) -> int:
                           "scanners_requested": len(names)},
                 Path(args.out) if args.out else None)
     total = sum(len(v) for v in payload.values())
-    log.info("Saved -> %s (%d scanners, %d hits total)", dest, len(payload), total)
+    n_plan = sum(1 for hits in payload.values() for h in hits
+                 if isinstance(h, dict) and h.get("has_plan"))
+    log.info("Saved -> %s (%d scanners, %d hits total, %d with entry/stop/target)",
+             dest, len(payload), total, n_plan)
     if not args.no_hub:
         n = publish_to_hub(payload, failed=failed)
         log.info("Published %d/%d scanners to the Scanner Hub cache%s", n, len(payload),
                  f" ({len(failed)} errored, not published)" if failed else "")
-    # One line for Scheduler Hub -> History (job_audit).
-    print(f"##RESULT {len(payload)} scanners · {total} hits · universe {len(universe)}"
+    # One line for Scheduler Hub -> History (job_audit). The plan count is the
+    # yt8 runtime gate: hits without entry/stop/target cannot be R-scored, so
+    # a falling ratio is visible in History without opening the JSON.
+    print(f"##RESULT {len(payload)} scanners · {total} hits · {n_plan} with plan"
+          f" · universe {len(universe)}"
           + (f" · {len(failed)} errored" if failed else ""), flush=True)
     return 0
 
