@@ -70,12 +70,14 @@ def replay_frame(ep, bars: pd.DataFrame | None, idx_bars: pd.DataFrame | None,
     """Everything the two panels and the footer need, for one episode row."""
     rec = pd.Timestamp(str(ep.get("rec_date"))[:10])
     sym = _text(ep.get("symbol")) or "this symbol"
-    plan_entry = _num(ep.get("entry"))
+    scale = _num(ep.get("plan_scale")) or 1.0      # splits since the pick (rec_audit)
+    plan_entry, close, stop, target = (
+        None if (v := _num(ep.get(k))) is None else v * scale
+        for k in ("entry", "close", "stop", "target"))
     out: dict = {
         "pre": _empty(), "post": _empty(), "bench": None,
-        "levels": {"plan_entry": plan_entry if plan_entry is not None else _num(ep.get("close")),
-                   "entry_px": None, "stop": _num(ep.get("stop")),
-                   "target": _num(ep.get("target")), "low20": None},
+        "levels": {"plan_entry": plan_entry if plan_entry is not None else close,
+                   "entry_px": None, "stop": stop, "target": target, "low20": None},
         "markers": {"entry_date": None, "best_date": None, "worst_date": None,
                     "plan_date": None, "window_end": None},
         "exit_px": None, "last_px": None, "rvol": None, "missing": None, "note": None,
@@ -132,7 +134,8 @@ def replay_frame(ep, bars: pd.DataFrame | None, idx_bars: pd.DataFrame | None,
         o = float(post["open"].iloc[i])
         lvl = out["levels"]["target" if po == "target_first" else "stop"]
         if lvl is not None:   # a gap through the level fills at the open, not the level
-            out["exit_px"] = max(lvl, o) if po == "target_first" else min(lvl, o)
+            up = (po == "target_first") != (_text(ep.get("plan_side")) == "short")
+            out["exit_px"] = max(lvl, o) if up else min(lvl, o)
 
     if idx_bars is not None and not idx_bars.empty:
         s = idx_bars["close"].astype(float).sort_index()
@@ -162,6 +165,10 @@ def _plan_text(ep, f: dict) -> str:
         return f"SL hit{day}{exit_}"
     if po == "ambiguous":
         return f"SL hit{day} (same bar as target){exit_}"
+    if po == "not_tradable":
+        return "Not tradable: opened past the stop or target"
+    if po == "bad_levels":
+        return "Plan not judged: its levels don't match this stock's price"
     if len(f["post"]) >= PLAN_SPAN:
         return f"Neither hit in {PLAN_SPAN} sessions"
     return "Neither hit yet"
@@ -200,7 +207,7 @@ def scorecard(eps: pd.DataFrame) -> dict[str, int]:
 
 def scorecard_text(sc: dict) -> str:
     return (f"Total {sc['total']} · Target hit {sc['target']} · SL hit {sc['sl']} · "
-            f"Neither {sc['neither']} · No plan {sc['no_plan']} · Pending {sc['pending']}")
+            f"Neither {sc['neither']} · No usable plan {sc['no_plan']} · Pending {sc['pending']}")
 
 
 def group_by_ticker(eps: pd.DataFrame) -> pd.DataFrame:
@@ -235,16 +242,17 @@ def replay_candidates(eps: pd.DataFrame, kind: str, tag: str | None, h: int) -> 
     r, x = f"ret_{h}", f"excess_{h}"
     if eps.empty:
         return eps
+    way = ra.directional(eps)          # ranked by how right the signal was; rows stay raw
     if kind == "losers":
         if r not in eps or "failure" not in eps:
             return eps.iloc[0:0]
         d = eps[eps["failure"].fillna(False).astype(bool) & eps[r].notna()]
-        d = d.sort_values(x, na_position="last") if x in d else d
+        d = d.loc[way.loc[d.index, x].sort_values(na_position="last").index] if x in d else d
     elif kind == "winners":
         if x not in eps:
             return eps.iloc[0:0]
-        d = eps[pd.to_numeric(eps[x], errors="coerce") >= WIN_EXCESS_PCT].sort_values(
-            x, ascending=False)
+        won = pd.to_numeric(way[x], errors="coerce")
+        d = eps.loc[won[won >= WIN_EXCESS_PCT].sort_values(ascending=False).index]
     else:
         d = eps.sort_values("rec_date", ascending=False)
     d = group_by_ticker(d)          # one entry per ticker, at its latest pick
@@ -356,8 +364,11 @@ def replay_figure(f: dict, ep, h: int = ra.HEADLINE_H, height: int = 620):
                                      name="NIFTY 500 (rebased)",
                                      line=dict(color=T["text_muted"], width=1.5, dash="dot")),
                           row=1, col=2)
-        pts = [("best", m["best_date"], "high", "triangle-up", T["good"]),
-               ("worst", m["worst_date"], "low", "triangle-down", T["risk"])]
+        short = ep.get("side") == "short"
+        pts = [("worst" if short else "best", m["best_date"], "high", "triangle-up",
+                T["risk"] if short else T["good"]),
+               ("best" if short else "worst", m["worst_date"], "low", "triangle-down",
+                T["good"] if short else T["risk"])]
         for name, d, field, sym, colour in pts:
             if d is not None:
                 fig.add_trace(go.Scatter(x=[d], y=[post.at[d, field]], mode="markers", name=name,
@@ -384,6 +395,8 @@ def replay_figure(f: dict, ep, h: int = ra.HEADLINE_H, height: int = 620):
 #: own post-mortem thresholds (rec_audit), so nothing new is invented here.
 def process_checks(ep) -> list[tuple[bool, str]]:
     """Pick-day process checks; a reading the pick did not record is skipped."""
+    ep = ra.directional_row(ep)
+    short = ep.get("side") == "short"
     out = []
     stop = _num(ep.get("stop"))
     if stop is not None:
@@ -393,9 +406,11 @@ def process_checks(ep) -> list[tuple[bool, str]]:
     # else: no plan was recorded (picks before 2026-10-22) — unknown, not a failure
     ext = _num(ep.get("ext_vs_ema20"))
     if ext is not None:
-        out.append((True, f"Entry not chased ({ext:+.1f}% vs the 20 EMA)")
+        raw = -ext if short else ext
+        out.append((True, f"Entry not chased ({raw:+.1f}% vs the 20 EMA)")
                    if ext <= ra.CHASED_ABOVE_EMA_PCT
-                   else (False, f"Entry chased: {ext:+.1f}% above the 20 EMA"))
+                   else (False, f"Entry chased: {ext:+.1f}% "
+                                f"{'below' if short else 'above'} the 20 EMA"))
     flags = _text(ep.get("risk_flags"))
     out.append((False, f"Risk flag ignored: {flags}") if flags
                else (True, "No risk flag at pick"))
@@ -412,7 +427,10 @@ _COLOUR_LABEL = {"green": "SUCCESS", "amber": "MIXED", "red": "FAILED"}
 
 def verdict(ep, f: dict, h: int = ra.HEADLINE_H) -> dict:
     """Thesis / process / outcome, judged apart, and the Green-Amber-Red colour:
-    green = thesis and process right, red = both wrong, amber = mixed."""
+    green = thesis and process right, red = both wrong, amber = mixed. A bearish
+    signal is right when the stock lagged; one with no side gets no verdict."""
+    ep = ra.directional_row(ep)
+    short = ep.get("side") == "short"
     ret, exc = _num(ep.get(f"ret_{h}")), _num(ep.get(f"excess_{h}"))
     checks = process_checks(ep)
     process_ok = all(ok for ok, _ in checks)
@@ -425,13 +443,15 @@ def verdict(ep, f: dict, h: int = ra.HEADLINE_H) -> dict:
     stop = []
     if ep.get("plan_outcome") in ("stop_first", "ambiguous") and f["exit_px"] is not None:
         last = f["last_px"]
-        saved = last is not None and f["exit_px"] >= last
+        saved = last is not None and (f["exit_px"] <= last if short else f["exit_px"] >= last)
         note = (f"exited {_rs(f['exit_px'])}; now {_rs(last)}"
                 + (" — the stop protected capital" if saved
-                   else " — price recovered above the exit") if last is not None else "")
+                   else f" — price {'fell back below' if short else 'recovered above'} "
+                        "the exit") if last is not None else "")
         stop.append((saved, "STOP_EXECUTED", note))
     if exc is None:
-        label = "PENDING" if f["post"].empty else "OPEN"
+        label = ("NO SIDE" if ep.get("side") == "neutral"
+                 else "PENDING" if f["post"].empty else "OPEN")
         colour = "grey"
     else:
         colour = ("green" if exc > 0 and process_ok else
@@ -457,12 +477,18 @@ def snapshot(ep, f: dict, h: int = ra.HEADLINE_H) -> dict:
 
 
 def excursion_insight(ep, entry_px: float | None = None) -> str:
-    """One plain line from the best (MFE) and worst (MAE) move after entry."""
+    """One plain line from the best (MFE) and worst (MAE) move after entry, in the
+    signal's direction."""
+    ep = ra.directional_row(ep)
     mfe, mae = _num(ep.get("mfe")), _num(ep.get("mae"))
     if mfe is None or mae is None:
         return ""
     tgt, e = _num(ep.get("target")), entry_px or _num(ep.get("entry"))
+    if tgt is not None and entry_px:
+        tgt *= _num(ep.get("plan_scale")) or 1.0
     tgt_pct = (tgt / e * 100 - 100) if tgt is not None and e else None
+    if tgt_pct is not None and ep.get("side") == "short":
+        tgt_pct = -tgt_pct
     if mfe < 2.0:
         return f"Never got going: the best was {mfe:+.1f}% before a worst of {mae:+.1f}%."
     if tgt_pct is not None and mfe >= tgt_pct:
@@ -472,16 +498,19 @@ def excursion_insight(ep, entry_px: float | None = None) -> str:
 
 
 def excursion_figure(ep, f: dict):
-    """MFE / MAE ladder: % from the entry, with the plan's target and stop."""
+    """MFE / MAE ladder: % from the entry, with the plan's target and stop. For a
+    bearish signal up is a fall in price: the move it called."""
     import plotly.graph_objects as go
 
     import report_style as rs
     T = rs.TOKENS
     e = f["levels"]["entry_px"]
+    ep = ra.directional_row(ep)
+    sign = -1 if ep.get("side") == "short" else 1
     fig = go.Figure()
     pts = [("MFE", _num(ep.get("mfe")), "triangle-up", T["good"]),
            ("MAE", _num(ep.get("mae")), "triangle-down", T["risk"]),
-           ("now", (f["last_px"] / e * 100 - 100) if e and f["last_px"] is not None else None,
+           ("now", sign * (f["last_px"] / e * 100 - 100) if e and f["last_px"] is not None else None,
             "circle", T["info"])]
     for name, y, sym, colour in pts:
         if y is not None:
@@ -493,8 +522,9 @@ def excursion_figure(ep, f: dict):
     for key, label, colour in (("target", "target", T["good"]), ("stop", "stop", T["risk"])):
         lvl = f["levels"].get(key)
         if lvl is not None and e and key not in {_LEVEL_LABELS.get(k) for k in f["off_chart"]}:
-            fig.add_hline(y=lvl / e * 100 - 100, line=dict(color=colour, width=1, dash="dash"),
-                          annotation_text=f"{label} {lvl / e * 100 - 100:+.1f}%",
+            y = sign * (lvl / e * 100 - 100)
+            fig.add_hline(y=y, line=dict(color=colour, width=1, dash="dash"),
+                          annotation_text=f"{label} {y:+.1f}%",
                           annotation_position="top right")
     fig.update_layout(height=300, showlegend=False, margin=dict(l=10, r=10, t=10, b=10),
                       xaxis=dict(visible=False, range=[-0.5, 2]),
@@ -534,6 +564,12 @@ LESSON_NAMES = {
     "THIN_VOLUME": "Rising on thin volume", "SECTOR_LAGGING": "Sector lagging at pick",
     "VOL_EXPANDING": "Volatility expanding", "PICK_SPIKE": "Pick-day spike",
 }
+#: The same lessons for a bearish signal, where a rise is what goes wrong.
+SHORT_LESSON_NAMES = {
+    "RS_HELD": "Lagged the market, as called", "RS_COLLAPSED": "Outran the market instead",
+    "SECTOR_HELD": "Sector fell with it", "SECTOR_ROLLED_OVER": "Sector rose against it",
+    "MARKET_HELD": "Market fell with it", "MARKET_FELL": "Market rose against it (NIFTY 500)",
+}
 #: Pick-day warning columns stored by rec_audit.pick_day_flags → their lesson id.
 WARN_LESSONS = {"warn_thin_volume": "THIN_VOLUME", "warn_sector_lagging": "SECTOR_LAGGING",
                 "warn_vol_expanding": "VOL_EXPANDING", "warn_pick_spike": "PICK_SPIKE"}
@@ -548,7 +584,12 @@ def _lesson(lid: str, ok: bool, text: str) -> dict:
 
 def lessons(ep, h: int = ra.HEADLINE_H) -> list[dict]:
     """Machine-readable lessons for one judged pick: [{id, ok, text}], ✓ and ✗.
-    [] until the pick has a headline return."""
+    [] until the pick has a headline return. Judged in the signal's direction; a
+    bearish signal's texts quote the price's own move."""
+    ep = ra.directional_row(ep)
+    short = ep.get("side") == "short"
+    sign = -1 if short else 1
+    names = {**LESSON_NAMES, **SHORT_LESSON_NAMES} if short else LESSON_NAMES
     ret, e = _num(ep.get(f"ret_{h}")), _num(ep.get("entry_px"))
     if ret is None or not e:
         return []
@@ -572,9 +613,9 @@ def lessons(ep, h: int = ra.HEADLINE_H) -> list[dict]:
         if v is None:
             continue
         if v <= line:
-            out.append(_lesson(lid_bad, False, f"{LESSON_NAMES[lid_bad]} ({what} {v:+.1f}%)"))
+            out.append(_lesson(lid_bad, False, f"{names[lid_bad]} ({what} {sign * v:+.1f}%)"))
         elif v >= 0:
-            out.append(_lesson(lid_ok, True, f"{LESSON_NAMES[lid_ok]} ({what} {v:+.1f}%)"))
+            out.append(_lesson(lid_ok, True, f"{names[lid_ok]} ({what} {sign * v:+.1f}%)"))
     mfe, wd = _num(ep.get("mfe")), _num(ep.get("worst_day"))
     if mfe is not None and mfe < NEVER_WORKED_MFE_PCT:
         out.append(_lesson("NEVER_WORKED", False,
@@ -583,11 +624,13 @@ def lessons(ep, h: int = ra.HEADLINE_H) -> list[dict]:
         out.append(_lesson("GAVE_BACK_GAIN", False,
                            f"Gave back a {mfe:+.1f}% gain ({h}d {ret:+.1f}%)"))
     if wd is not None and wd <= ra.EVENT_GAP_PCT:
-        out.append(_lesson("ONE_DAY_SHOCK", False, f"One-day shock ({wd:+.1f}% in a session)"))
+        out.append(_lesson("ONE_DAY_SHOCK", False, f"One-day shock ({sign * wd:+.1f}% in a session)"))
     stop, rtd = _num(ep.get("stop")), _num(ep.get("ret_to_date"))
+    if stop is not None:
+        stop *= _num(ep.get("plan_scale")) or 1.0
     if ep.get("plan_outcome") in ("stop_first", "ambiguous") and stop is not None \
             and rtd is not None:
-        sp = stop / e * 100 - 100
+        sp = sign * (stop / e * 100 - 100)
         out.append(_lesson("STOP_PROTECTED", True,
                            f"Stop protected capital (exit ≈{sp:+.1f}% vs {rtd:+.1f}% now)")
                    if rtd < sp else
@@ -599,7 +642,7 @@ def lessons(ep, h: int = ra.HEADLINE_H) -> list[dict]:
         lid = ("NO_STOP" if label.startswith("No stop") else "CHASED" if "chased" in label
                else "WARNING_IGNORED" if label.startswith("Risk flag") else "ILLIQUID")
         out.append(_lesson(lid, False, label))
-    for col, lid in WARN_LESSONS.items():
+    for col, lid in ({} if short else WARN_LESSONS).items():     # buy-side warnings
         if _fired(ep.get(col)):
             out.append(_lesson(lid, False, LESSON_NAMES[lid]))
     return out
@@ -625,7 +668,7 @@ def lesson_table(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> pd.DataFrame:
     if eps.empty:
         return pd.DataFrame(columns=cols)
     rows = []
-    for _, r in eps.iterrows():
+    for _, r in ra.directional(eps).iterrows():      # once for the table: 70x faster than per row
         ls = lessons(r, h)
         if ls:
             fail = bool(r.get("failure")) if pd.notna(r.get("failure")) else False
@@ -660,7 +703,7 @@ def lessons_jsonl(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> str:
                                  "symbol": _text(r.get("symbol")),
                                  "rec_date": str(r.get("rec_date"))[:10],
                                  "lessons": lessons(r, h)}, ensure_ascii=False)
-                     for _, r in eps.iterrows())
+                     for _, r in ra.directional(eps).iterrows())
 
 
 # ── Multi-Chart dual replay link ─────────────────────────────────────────────
@@ -699,9 +742,14 @@ def multichart_url(ep, f: dict, ddate: str | None = None) -> str:
     return CHART_BASE + "?" + urlencode(q)
 
 
+#: Said wherever one pick is named; a long needs no label.
+SIDE_LABEL = {"short": " · bearish signal", "neutral": " · no side"}
+
+
 def replay_label(r, h: int) -> str:
     ret = _num(r.get(f"ret_{h}"))
-    head = f"{_text(r.get('symbol'))} · picked {str(r.get('rec_date'))[:10]}"
+    head = (f"{_text(r.get('symbol'))} · picked {str(r.get('rec_date'))[:10]}"
+            + SIDE_LABEL.get(_text(r.get("side")), ""))
     return f"{head} · {h}d {ret:+.1f}%" if ret is not None else f"{head} · pending"
 
 

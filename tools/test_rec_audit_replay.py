@@ -142,7 +142,7 @@ def test_scorecard():
     sc = rp.scorecard(eps)
     assert sc == {"total": 6, "target": 1, "sl": 2, "neither": 1, "no_plan": 1, "pending": 1}
     assert rp.scorecard_text(sc) == ("Total 6 · Target hit 1 · SL hit 2 · Neither 1 · "
-                                     "No plan 1 · Pending 1")
+                                     "No usable plan 1 · Pending 1")
 
 
 def _cands():

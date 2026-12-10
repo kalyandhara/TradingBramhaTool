@@ -16,6 +16,8 @@ from datetime import timezone
 import pandas as pd
 import requests
 
+from yf_lock import YF_LOCK
+
 log = logging.getLogger(__name__)
 
 # ── Timeframe helpers ─────────────────────────────────────────────────────────
@@ -149,7 +151,8 @@ class YFinanceSource(DataSource):
     # at the same time can race and one request can come back with the
     # other ticker's data (observed as one chart's price "replicated" into
     # another). Serialize all yfinance calls to avoid that.
-    _lock = threading.Lock()
+    # Shared with screener_pipeline: the desk and its scans run in one process.
+    _lock = YF_LOCK
 
     _TF = {
         "1m":  ("1m",   "7d"),

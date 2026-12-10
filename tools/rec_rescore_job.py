@@ -74,7 +74,7 @@ def run(*, eps: pd.DataFrame | None = None, fetch_for=None, nifty_df=None, scan=
     excluded: dict[str, int] = {}
     if not eps.empty and {"source", "status"} <= set(eps.columns):
         bad = eps[eps["source"].eq("opportunity")
-                  & eps["status"].isin(["no_data", "data_suspect"])]
+                  & eps["status"].isin(["no_data", "data_suspect", "excluded"])]
         excluded = {k: int(v) for k, v in bad["status"].value_counts().items()}
         eps = rr.select_open(eps)
     nifty_df = _default_nifty() if nifty_df is None else nifty_df

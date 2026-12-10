@@ -39,7 +39,7 @@ SLICES_BY_SOURCE: dict[str, dict[str, str]] = {
     "opportunity": SLICES,
     "hidden_treasures": {"Rank band": "rank_band", "Pledge flag": "pledge_flag",
                          "Universe": "universe_kind", "Model version": "model_version"},
-    "scanner": {"Scanner": "scanner", "Category": "category"},
+    "scanner": {"Scanner": "scanner", "Signal side": "side", "Category": "category"},
 }
 REVIEW_TAGS: tuple[str, ...] = (*ra.TAG_ORDER, ra.UNEXPLAINED)
 CARDS_PER_PAGE = 12
@@ -71,7 +71,8 @@ def review_queue(eps: pd.DataFrame, tag: str | None = None,
     q = eps[eps["failure"].astype(bool) & eps[f"ret_{h}"].notna()]
     # one card per ticker at its latest failed pick, grouped BEFORE the cause
     # filter so the cause counts equal the cards under them (spec 2026-11-27)
-    q = rp.group_by_ticker(q.sort_values(f"excess_{h}", na_position="last"))
+    worst = ra.directional(q)[f"excess_{h}"].sort_values(na_position="last").index
+    q = rp.group_by_ticker(q.loc[worst])
     if tag:
         q = q[q["review_tag"] == tag]
     return q
@@ -149,7 +150,10 @@ def _render() -> None:
             f"As of **{run['as_of']}** · run {run['created_at'].replace('T', ' ')} · "
             f"{len(eps)} {'hits' if src == 'scanner' else 'picks'} since "
             f"{str(eps['rec_date'].min())[:10] if not eps.empty else '—'}. Entry = next "
-            f"session's open; every return is compared with benchmarks over the same dates.")
+            f"session's open; every return is compared with benchmarks over the same dates."
+            + (" **Bearish signals are judged in reverse:** a fall counts as right, and + means "
+               "the signal beat the market. Hits with no side are not judged."
+               if src == "scanner" else ""))
     if bar[3].button("↻ Re-run", key="ra_rerun", use_container_width=True,
                      help="Re-run the audit for every source (about 3 minutes)"):
         with st.spinner("Fetching prices and re-scoring every source…"):
@@ -198,8 +202,13 @@ def _tiles(eps: pd.DataFrame, port: pd.DataFrame, h: int, head: int) -> None:
     c[0].metric("Picks judged", s["n"], help=f"Picks at least {h} sessions old. "
                 f"{s['pending']} not yet entered, {s['no_data']} with no price data, "
                 f"{s['data_suspect']} set aside for a suspected split/bonus "
-                f"(a ≥{ra.SPLIT_SUSPECT_PCT:.0f}% one-day move).")
-    c[1].metric("Went up", _pct(s["hit_rate"], False))
+                f"(a ≥{ra.SPLIT_SUSPECT_PCT:.0f}% one-day move), {s['excluded']} excluded "
+                "because their run stored other stocks' prices"
+                + (f", {s['no_side']} with no side." if s["no_side"] else "."))
+    two_way = "side" in eps
+    c[1].metric("Signal right" if two_way else "Went up", _pct(s["hit_rate"], False),
+                help="Rose after a bullish signal, or fell after a bearish one."
+                if two_way else None)
     c[2].metric("Median vs NIFTY 500", _pct(s["median_excess"]),
                 help=f"{_pct(s['beat_market_rate'], False)} of picks beat it")
     c[3].metric("Median vs Smallcap 250", _pct(s["median_excess_smallcap"]),
@@ -217,7 +226,9 @@ def _tiles(eps: pd.DataFrame, port: pd.DataFrame, h: int, head: int) -> None:
         b, m = (port["basket"].iloc[-1] - 1) * 100, (port["market"].iloc[-1] - 1) * 100
         c[6].metric("₹1 in every pick", _pct(b), delta=f"{b - m:+.2f} pts vs NIFTY 500",
                     help=f"Each pick held {head} sessions from its entry open; "
-                         "a shadow ₹1 in NIFTY 500 over the same dates.")
+                         "a shadow ₹1 in NIFTY 500 over the same dates."
+                         + (" Bearish signals, and their shadow, are sold short."
+                            if two_way else ""))
     if tw is not None and abs(tw) < 2:
         st.caption(f"⚠️ Not statistically significant at {h} sessions (t = {tw:.2f} over "
                    f"{s['weeks']} entry weeks). Treat slices below as leads, not findings.")
@@ -272,7 +283,9 @@ def _postmortems(eps: pd.DataFrame, h: int = ra.HEADLINE_H) -> None:
         return
     st.caption(f"Failures at {h} sessions: return or excess ≤ "
                f"{ra.FAIL_RET_PCT:.0f}%, or the stop hit first. The tag is the first "
-               "explanation that applies; override it and add a note after you look.")
+               "explanation that applies; override it and add a note after you look."
+               + (" For a bearish signal a rise is the failure, so MARKET_DRAG means the "
+                  "market rose." if "side" in eps else ""))
     opts = [f"All ({sum(counts.values())})"] + [f"{t} ({n})" for t, n in counts.items()]
     row = st.columns([6, 1], vertical_alignment="center")
     with row[0]:
@@ -305,7 +318,11 @@ def _card(r: pd.Series, h: int = ra.HEADLINE_H) -> None:
             st.caption(f"Also picked: {r['earlier_dates']}")
         st.markdown(f"{h}d **{_pct(r.get(f'ret_{h}'))}** · vs NIFTY 500 "
                     f"{_pct(r.get(f'excess_{h}'))} · vs sector {_pct(r.get(f'excess_sec_{h}'))}")
-        st.caption(f"Best {_pct(r.get('mfe'))} / worst {_pct(r.get('mae'))} · "
+        short, way = r.get("side") == "short", ra.directional_row(r)
+        if short:
+            st.markdown(":orange-badge[bearish signal: a fall is right]")
+        st.caption(f"Best {_pct(way.get('mfe'))} / worst {_pct(way.get('mae'))}"
+                   f"{' for the signal' if short else ''} · "
                    f"plan {r['plan_outcome'] if pd.notna(r.get('plan_outcome')) else 'none'}")
         reviewed = pd.notna(r.get("tag_override")) and r.get("tag_override")
         st.markdown(f":red-badge[{r.get('review_tag') or ra.UNEXPLAINED}]"
@@ -346,7 +363,8 @@ def _replay_bars(symbol: str) -> tuple[pd.DataFrame | None, pd.DataFrame | None]
 
 def _replay_tab(eps: pd.DataFrame, h: int, src: str) -> None:
     st.caption("One pick at a time: the chart as the desk saw it on the pick day, beside "
-               f"everything since. Winners beat NIFTY 500 by ≥ {rp.WIN_EXCESS_PCT:g}% at "
+               f"everything since. Winners beat NIFTY 500 by ≥ {rp.WIN_EXCESS_PCT:g}% "
+               f"{'(bearish signals: lagged it) ' if 'side' in eps else ''}at "
                f"{h} sessions; losers are the post-mortem failures.")
     row = st.columns([1.6, 1.8, 4], vertical_alignment="bottom")
     with row[0]:
@@ -427,7 +445,9 @@ def _lessons_tab(eps: pd.DataFrame, h: int, src: str) -> None:
                "losers ÷ share of winners: near 1 means losers and winners had it equally "
                "often, so it did not sink the losers. Descriptive, not causal; thresholds "
                "are the audit's untested priors. Pick-day warnings use only what the desk "
-               "knew on the pick day; they are listed first.")
+               "knew on the pick day; they are listed first."
+               + (" Bearish signals are read in reverse: 'market fell' then means it moved "
+                  "against the signal, i.e. rose." if "side" in eps else ""))
     t = rp.lesson_table(eps, h)
     if t.empty:
         st.info("No judged picks yet.")
@@ -474,6 +494,7 @@ def _snapshot(r: pd.Series, f: dict, h: int, key: str) -> pd.DataFrame:
     rows for the rest of the view."""
     s = rp.snapshot(r, f, h)
     head = (f"**PICK AUDIT · {r['symbol']}** · picked {str(r['rec_date'])[:10]}"
+            + rp.SIDE_LABEL.get(rp._text(r.get("side")), "")
             + (f" · rank #{s['rank']}" if s["rank"] is not None else "")
             + (f" · on shortlist {s['shortlist']}" if s["shortlist"] else ""))
     st.markdown(f"{head} &nbsp; :{_BADGE[s['colour']]}[{s['outcome']}]  \n"
@@ -526,7 +547,7 @@ def _replay_dialog(r: pd.Series, h: int) -> None:
 
 
 def _all_picks(eps: pd.DataFrame, h: int) -> None:
-    cols = ["symbol", "scanners_all", "rec_date", "earlier_dates", "rank", "status", f"ret_{h}",
+    cols = ["symbol", "side", "scanners_all", "rec_date", "earlier_dates", "rank", "status", f"ret_{h}",
             f"excess_{h}", f"excess_sc_{h}", f"excess_ew_{h}", "mfe", "mae", "plan_outcome",
             "review_tag", "family_names", "sector", "appearances"]
     g = rp.group_by_ticker(eps.sort_values("rec_date", ascending=False))   # one row per ticker
@@ -538,7 +559,7 @@ def _all_picks(eps: pd.DataFrame, h: int) -> None:
     st.dataframe(d.sort_values("rec_date", ascending=False), hide_index=True,
                  use_container_width=True, column_config={
                      "open": st.column_config.LinkColumn("", display_text="↗", width="small"),
-                     "rec_date": "Picked", f"ret_{h}": st.column_config.NumberColumn(
+                     "side": "Signal side", "rec_date": "Picked", f"ret_{h}": st.column_config.NumberColumn(
                          f"{h}d return", format="%+.2f%%"),
                      f"excess_{h}": st.column_config.NumberColumn("vs NIFTY 500", format="%+.2f%%"),
                      f"excess_sc_{h}": st.column_config.NumberColumn("vs Smallcap", format="%+.2f%%"),
@@ -551,7 +572,8 @@ def _all_picks(eps: pd.DataFrame, h: int) -> None:
 
 def _proposals(src: str) -> None:
     st.caption(f"Proposed only from slices with ≥ {ra.MIN_N} picks, an entry-week "
-               f"|t| ≥ {ra.PROPOSAL_T:g}, and a presence in ≥ {ra.PROPOSAL_MIN_MONTHS} monthly "
+               f"|t| ≥ {ra.PROPOSAL_T:g} against both NIFTY 500 and the average (equal-weight) "
+               f"NIFTY 500 stock, medians that agree, and a presence in ≥ {ra.PROPOSAL_MIN_MONTHS} monthly "
                "batches. Nothing here changes a weight: an accepted change is made in code "
                "and shows up as a new model version, which the 'Model version' slice then "
                "compares before and after. A rejected idea is not raised again.")
@@ -563,7 +585,8 @@ def _proposals(src: str) -> None:
     for _, r in d.iterrows():
         with st.container(border=True):
             badge = {"pending": ":orange-badge[pending]", "accepted": ":green-badge[accepted]",
-                     "rejected": ":gray-badge[rejected]"}.get(r["decision"], r["decision"])
+                     "rejected": ":gray-badge[rejected]",
+                     "withdrawn": ":gray-badge[withdrawn: no longer holds]"}.get(r["decision"], r["decision"])
             st.markdown(f"{badge} {r['proposal']}")
             st.caption(f"Raised {str(r['created_at'])[:10]} · last seen as of {r['as_of']}"
                        + (f" · decided {str(r['decided_at'])[:10]}" if r.get("decided_at") else "")

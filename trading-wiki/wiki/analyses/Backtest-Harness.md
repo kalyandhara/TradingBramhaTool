@@ -13,6 +13,10 @@ related:
 
 # Analysis: Backtest Harness — point-in-time scanner replay
 
+> [!gap] 2026-12-10: gaps past a stop or target fill at the level, not the open
+> Measured effect on stored plans is about −0.004R, so no verdict is expected to change. Fix and test
+> cases: [[analyses/Wickline-Gap-Analysis-and-Backtest-Audit]].
+
 ## Thesis
 
 Every threshold, weight, and verdict across the M1–M4 spine and the 22 Scanner

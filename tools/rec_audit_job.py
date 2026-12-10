@@ -7,6 +7,7 @@ scores each episode with `rec_audit`, and writes:
 
   tools/rec_audit.db
     price_bars      (symbol, date) OHLCV cache — the page reads prices from here
+    splits          (symbol, date) split ratios — moves old plan levels onto adjusted bars
     audit_episodes  latest audit, one row per episode (replaced each run)
     audit_runs      one row per run: as_of + summary JSON (the continuity log)
 
@@ -96,6 +97,8 @@ def _split_download(raw: pd.DataFrame, tickers: list[str]) -> dict[str, pd.DataF
             continue
         d.index = pd.to_datetime(d.index).tz_localize(None).normalize()
         out[t] = d[["open", "high", "low", "close", "volume"]].astype(float)
+        if "stock splits" in d:
+            out[t]["split"] = d["stock splits"].fillna(0).astype(float)
     return out
 
 
@@ -107,7 +110,7 @@ def yf_downloader(tickers: list[str], start: str, end: str) -> dict[str, pd.Data
         try:
             raw = yf.download(part, start=start, end=end, interval="1d",
                               group_by="ticker", auto_adjust=True, progress=False,
-                              threads=True)
+                              threads=True, actions=True)
         except Exception:
             continue
         out.update(_split_download(raw, part))
@@ -150,6 +153,9 @@ def connect(db_path: Path | str = DB_PATH) -> sqlite3.Connection:
             symbol TEXT NOT NULL, date TEXT NOT NULL,
             open REAL, high REAL, low REAL, close REAL, volume REAL,
             PRIMARY KEY (symbol, date));
+        CREATE TABLE IF NOT EXISTS splits (
+            symbol TEXT NOT NULL, date TEXT NOT NULL, ratio REAL NOT NULL,
+            PRIMARY KEY (symbol, date));
         CREATE TABLE IF NOT EXISTS audit_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, as_of TEXT NOT NULL,
             source TEXT NOT NULL, created_at TEXT NOT NULL, summary_json TEXT);
@@ -177,7 +183,16 @@ def save_bars(conn, bars: dict[str, pd.DataFrame]) -> None:
             for d, r in zip(df.index, df[["open", "high", "low", "close", "volume"]]
                             .fillna(0).to_numpy())]
     conn.executemany("INSERT OR REPLACE INTO price_bars VALUES (?,?,?,?,?,?,?)", rows)
+    conn.executemany("INSERT OR REPLACE INTO splits VALUES (?,?,?)",
+                     [(sym, d.strftime("%Y-%m-%d"), float(v)) for sym, df in bars.items()
+                      if "split" in df for d, v in df["split"].items() if v > 0])
     conn.commit()
+
+
+def load_splits(conn) -> dict[str, pd.Series]:
+    """{symbol: ex-date → ratio} for every stored split or bonus (1:1 bonus = 2.0)."""
+    d = pd.read_sql_query("SELECT * FROM splits ORDER BY date", conn, parse_dates=["date"])
+    return {s: g.set_index("date")["ratio"] for s, g in d.groupby("symbol")}
 
 
 def load_bars(conn, symbols: list[str]) -> dict[str, pd.DataFrame]:
@@ -213,7 +228,8 @@ SOURCES: dict[str, dict] = {
     "hidden_treasures": {"label": "Hidden Treasures", "horizons": (21, 63, 126, 252),
                          "headline": 63, "by": ("symbol",), "slices": ("rank_band",)},
     "scanner": {"label": "Raw scanner hits", "horizons": (5, 10, 21, 63),
-                "headline": 21, "by": ("scanner", "symbol"), "slices": ("scanner",)},
+                "headline": 21, "by": ("scanner", "symbol"), "slices": ("scanner",),
+                "views": ("side",)},
 }
 #: The equal-weight baseline's universe: today's NIFTY 500 (a mild survivorship
 #: tilt — names dropped from the index since are missing; said on the page).
@@ -238,6 +254,7 @@ def load_recs(source: str = "opportunity") -> pd.DataFrame:
                 cards = df.pop("card_json").map(_card)
                 for k in ("entry", "stop", "target"):
                     df[k] = [c.get(k) for c in cards]
+                df["side"] = [signal_side(n, c) for n, c in zip(df["scanner"], cards)]
                 df["category"] = df["scanner"].map(_scanner_category)
             else:
                 raise ValueError(f"unknown source {source!r}")
@@ -252,7 +269,8 @@ def _card(js) -> dict:
         c = json.loads(js) if js else {}
     except (TypeError, ValueError):
         return {}
-    return {k: _num(c.get(k)) for k in ("entry", "stop", "target")}
+    return ({k: _num(c.get(k)) for k in ("entry", "stop", "target")}
+            | {k: c.get(k) for k in ("direction", "renko_dir")})
 
 
 def _num(v):
@@ -260,6 +278,30 @@ def _num(v):
         return float(v) if v is not None else None
     except (TypeError, ValueError):
         return None
+
+
+#: Bearish scanners the registry files under another category.
+BEARISH_SCANNERS = ("Inverted Flag & Pole",)
+_CARD_SIDE = {"bearish": "short", "short": "short", "bullish": "long", "long": "long",
+              "bilateral": "neutral"}
+
+
+def signal_side(scanner: str, card: dict) -> str:
+    """What one raw scanner hit claimed: 'long', 'short' or 'neutral'. The desk's own
+    risk/neutral lists decide first, then the card's stated direction, then its levels
+    (stop above target = short). Anything else is a buy-side scanner."""
+    import opportunity_hub as oh
+    cat = _scanner_category(scanner)
+    if scanner in oh.NEUTRAL_SCANNERS or cat == "Neutral":
+        return "neutral"
+    if scanner in oh.RISK_SCANNERS or scanner in BEARISH_SCANNERS or cat == "Risk":
+        return "short"
+    said = _CARD_SIDE.get(str(card.get("direction") or "").lower())
+    if said:
+        return said
+    if scanner == "Renko Flip (structure change)":     # fires both ways; other scanners
+        return "short" if card.get("renko_dir") == "DOWN" else "long"   # only carry the colour
+    return ra.plan_side(card.get("entry"), card.get("stop"), card.get("target")) or "long"
 
 
 def _scanner_category(name: str) -> str | None:
@@ -306,8 +348,11 @@ def ew_baseline(bars: dict[str, pd.DataFrame], symbols: list[str]):
 def run_audit(recs: pd.DataFrame | None = None, *, as_of: date | None = None,
               download: Downloader | None = None, sector_fetch=None,
               db_path: Path | str = DB_PATH, source: str = "opportunity",
-              universe: list[str] | None = None, fetch: bool = True) -> dict:
+              universe: list[str] | None = None, fetch: bool = True,
+              bad_dates: dict | None = None) -> dict:
     """Fetch → episodes → outcomes → store, for ONE source. Returns the report.
+    Picks from a run date in `bad_dates` (default: found from this source's own stored
+    closes) are stored with status 'excluded' and never scored.
     `universe` (NSE symbols) adds the equal-weight baseline; `fetch=False` reuses
     the bars already stored (run_all fetches once for every source)."""
     as_of = as_of or date.today()
@@ -331,17 +376,35 @@ def run_audit(recs: pd.DataFrame | None = None, *, as_of: date | None = None,
         if market is None:
             raise RuntimeError(f"no bars for the market benchmark {MARKET}")
         sessions = market.index[market.index <= pd.Timestamp(as_of)]
-        eps = ra.build_episodes(recs, sessions, source=source, by=cfg["by"])
+        # Split before grouping into episodes: a stock listed again on a good date is
+        # a pick in its own right, not the tail of a contaminated one.
+        bad = ra.contaminated_run_dates(recs) if bad_dates is None else bad_dates
+        is_bad = pd.to_datetime(recs["run_date"]).isin(list(bad))
+        eps = ra.build_episodes(recs[~is_bad], sessions, source=source, by=cfg["by"])
+        if is_bad.any():
+            ex = ra.build_episodes(recs[is_bad], sessions, source=source, by=cfg["by"])
+            ex = ex[~ex["episode_id"].isin(set(eps["episode_id"]))]
+            excluded = set(ex["episode_id"])
+            eps = ex if eps.empty else pd.concat([eps, ex], ignore_index=True)
+        else:
+            excluded = set()
+        splits = load_splits(conn)
         ew = ew_baseline(bars, uni) if uni else None
 
         rows = []
         for _, ep in eps.iterrows():
+            if ep["episode_id"] in excluded:
+                rows.append({"episode_id": ep["episode_id"], "status": "excluded",
+                             "sessions": 0, "failure": False, "tags": ""})
+                continue
             o = ra.episode_outcome(ep, bars.get(yahoo_symbol(ep["symbol"])), market,
                                    smallcap=bars.get(SMALLCAP),
                                    sector=bars.get(SECTOR_INDEX.get(ep.get("sector") or "")),
-                                   as_of=as_of, horizons=cfg["horizons"], ew=ew)
-            fail = ra.is_failure(o, cfg["headline"])
-            tags = ra.postmortem_tags(ep, o, cfg["headline"]) if fail else []
+                                   as_of=as_of, horizons=cfg["horizons"], ew=ew,
+                                   splits=splits.get(yahoo_symbol(ep["symbol"])))
+            judged = {**o, "side": ep.get("side")}
+            fail = ra.is_failure(judged, cfg["headline"])
+            tags = ra.postmortem_tags(ep, judged, cfg["headline"]) if fail else []
             o.update(failure=fail, tags=", ".join(tags),
                      primary_tag=ra.primary_tag(tags) if fail else None)
             rows.append(o)
@@ -349,6 +412,8 @@ def run_audit(recs: pd.DataFrame | None = None, *, as_of: date | None = None,
         out["as_of"] = as_of.isoformat()
 
         report = build_report(out, bars, market, source)
+        report["summary"]["excluded_run_dates"] = sorted(
+            {d.date().isoformat() for d in pd.to_datetime(recs.loc[is_bad, "run_date"])})
         ep_tab, port_tab = _tables(source)
         keep = out.drop(columns=[c for c in ("notes", "market_verdict") if c in out])
         _sqlable(keep).to_sql(ep_tab, conn, if_exists="replace", index=False)
@@ -381,6 +446,10 @@ def run_all(*, as_of: date | None = None, download: Downloader | None = None,
             for s in sources}
     allrecs = pd.concat([r[["run_date", "symbol"]] for r in recs.values() if r is not None
                          and not r.empty], ignore_index=True)
+    # Only the shortlist stores a close, so its bad dates stand for every source:
+    # the same evening's downloads fed them all.
+    opp = recs.get("opportunity")
+    bad = ra.contaminated_run_dates(opp) if opp is not None else {}
     first = True
     out = {}
     for s in sources:
@@ -403,7 +472,8 @@ def run_all(*, as_of: date | None = None, download: Downloader | None = None,
                 conn.close()
             first = False
         out[s] = run_audit(recs[s], as_of=as_of, download=download, sector_fetch=sector_fetch,
-                           db_path=db_path, source=s, universe=universe, fetch=False)
+                           db_path=db_path, source=s, universe=universe, fetch=False,
+                           bad_dates=bad)
     return out
 
 
@@ -422,6 +492,7 @@ def build_report(out: pd.DataFrame, bars: dict, market: pd.DataFrame,
                  source: str = "opportunity") -> dict:
     cfg = SOURCES[source]
     h = cfg["headline"]
+    views = (*cfg["slices"], *cfg.get("views", ()))     # views are shown, never proposed
     matured = out[out[f"ret_{h}"].notna()] if f"ret_{h}" in out else out.iloc[0:0]
     port = ra.paper_portfolio(matured.assign(symbol=matured["symbol"].map(yahoo_symbol)),
                               bars, market, hold=h)
@@ -438,7 +509,7 @@ def build_report(out: pd.DataFrame, bars: dict, market: pd.DataFrame,
     return {
         "summary": summary,
         "cohorts": ra.cohorts(out, cfg["horizons"]),
-        "slices": {c: ra.attribution(banded, c, h=h) for c in cfg["slices"] if c in banded},
+        "slices": {c: ra.attribution(banded, c, h=h) for c in views if c in banded},
         "proposals": ra.propose(banded, tuple(c for c in cfg["slices"] if c in banded), h),
         "tags": fails["primary_tag"].value_counts().to_dict() if not fails.empty else {},
         "portfolio": port,
@@ -450,7 +521,11 @@ def format_report(rep: dict) -> str:
     lab = SOURCES.get(s.get("source", "opportunity"), {}).get("label", "")
     lines = [f"Recommendation audit · {lab} — {s['episodes']} episodes, {s['n']} matured at "
              f"{s['h']} sessions, {s['no_data']} with no data, {s['pending']} not yet entered, "
-             f"{s['data_suspect']} set aside (suspected split/bonus)",
+             f"{s['data_suspect']} set aside (suspected split/bonus), "
+             f"{s.get('excluded', 0)} excluded"
+             + (f", {s['no_side']} with no side (not judged)" if s.get("no_side") else "")
+             + (". Bearish signals count as right when the stock falls"
+                if s.get("source") == "scanner" else ""),
              f"  hit rate {s['hit_rate']}% | median return {s['median_ret']}% | "
              f"beat NIFTY 500 {s['beat_market_rate']}% | median excess {s['median_excess']}% "
              f"(t={_r(s['t_excess'])}) | vs Smallcap 250 {s['median_excess_smallcap']}% "
@@ -460,7 +535,13 @@ def format_report(rep: dict) -> str:
              f"  grouped by entry week ({s['weeks']} weeks): t vs NIFTY 500 "
              f"{_r(s['t_excess_weekly'])}, vs Smallcap 250 {_r(s['t_excess_smallcap_weekly'])}",
              f"  median MFE {s['median_mfe']}% / MAE {s['median_mae']}% | plans {s['plans']}, "
-             f"target-first {s['target_first_rate']}% of decided | failures {s['failures']}"]
+             f"target-first {s['target_first_rate']}% of decided | not judged: "
+             f"{s.get('plans_not_tradable', 0)} opened past a level, "
+             f"{s.get('plans_bad_levels', 0)} levels off the stock's price | "
+             f"failures {s['failures']}"]
+    if s.get("excluded_run_dates"):
+        lines.append("  excluded run dates (stored prices belong to other stocks): "
+                     + ", ".join(s["excluded_run_dates"]))
     if "basket_ret" in s:
         lines.append(f"  paper basket {s['basket_ret']}% (max DD {s['basket_max_dd']}%) vs "
                      f"NIFTY 500 {s['market_ret']}% (max DD {s['market_max_dd']}%)")
@@ -478,8 +559,14 @@ def format_report(rep: dict) -> str:
 def record_proposals(conn, source: str, props: list[dict], as_of: date) -> int:
     """Log new proposals as PENDING. A proposal already pending (same source,
     slice, value, direction) is refreshed, not duplicated; a decided one is left
-    alone, so a rejected idea is not re-raised every night."""
+    alone, so a rejected idea is not re-raised every night. A pending one that no
+    longer clears the bar becomes WITHDRAWN, and pending again if it recovers."""
     n = 0
+    live = {(p["slice"], p["value"], p["direction"]) for p in props}
+    for i, *key in conn.execute("SELECT id, slice, value, direction FROM audit_decisions "
+                                "WHERE source=? AND decision='pending'", (source,)).fetchall():
+        if tuple(key) not in live:
+            conn.execute("UPDATE audit_decisions SET decision='withdrawn' WHERE id=?", (i,))
     for p in props:
         row = conn.execute(
             "SELECT id, decision FROM audit_decisions WHERE source=? AND slice=? AND value=? "
@@ -487,8 +574,8 @@ def record_proposals(conn, source: str, props: list[dict], as_of: date) -> int:
             (source, p["slice"], p["value"], p["direction"])).fetchone()
         vals = (as_of.isoformat(), p["n"], p["median_excess"], p["t_weekly"], p["months"],
                 p["proposal"])
-        if row and row[1] == "pending":
-            conn.execute("UPDATE audit_decisions SET as_of=?, n=?, median_excess=?, "
+        if row and row[1] in ("pending", "withdrawn"):
+            conn.execute("UPDATE audit_decisions SET decision='pending', as_of=?, n=?, median_excess=?, "
                          "t_weekly=?, months=?, proposal=? WHERE id=?", (*vals, row[0]))
         elif not row:
             conn.execute("INSERT INTO audit_decisions (created_at, source, slice, value, "

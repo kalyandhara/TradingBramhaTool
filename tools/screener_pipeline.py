@@ -33,6 +33,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ew_module import analyze_ew, ew_summary_row
+from yf_lock import YF_LOCK
 
 try:
     import yfinance as yf
@@ -369,8 +370,9 @@ def fetch_ohlcv(symbol: str, days: int = 300,
     ticker = f"{symbol}.NS"
     period = "max" if not days or days <= 0 else f"{days}d"
     try:
-        df = yf.download(ticker, period=period, interval="1d",
-                         progress=False, auto_adjust=True)
+        with YF_LOCK:                # callers run this in a thread pool (see yf_lock)
+            df = yf.download(ticker, period=period, interval="1d",
+                             progress=False, auto_adjust=True)
     except Exception as e:
         log.warning("  [skip] yfinance error for %s: %s", ticker, e)
         return None
@@ -402,8 +404,9 @@ def fetch_nifty50(days: int = 300) -> pd.DataFrame | None:
     """Download Nifty 50 index data for RS computation."""
     period = "max" if not days or days <= 0 else f"{days}d"
     try:
-        df = yf.download("^NSEI", period=period, interval="1d",
-                         progress=False, auto_adjust=True)
+        with YF_LOCK:
+            df = yf.download("^NSEI", period=period, interval="1d",
+                             progress=False, auto_adjust=True)
     except Exception:
         return None
 

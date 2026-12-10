@@ -13,6 +13,12 @@ related:
 
 # Analysis: monthly recommendation audit
 
+> [!contradiction] 2026-12-10: the August results below rest on contaminated picks
+> Run dates 08-03, 08-05, 08-09, 08-13 and 08-14 stored other stocks' prices (332 of 610 matured picks).
+> Those dates are now excluded by code: median 21-session excess vs NIFTY 500 is +0.04% (n=325), not +0.27%
+> (n=610), and target-first is 21.4%, not 32.3%. "No significant edge" still holds. Four of the five accepted
+> proposals no longer clear the bar. See [[analyses/Wickline-Gap-Analysis-and-Backtest-Audit]].
+
 **Goal (owner, 2026-10-22):** a portfolio-level monthly audit of every stock
 the screener ever recommended. It tracks the price from the recommendation day
 onward, shows whether the tool performs consistently, and runs a post-mortem on

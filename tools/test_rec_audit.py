@@ -240,8 +240,9 @@ def _slice_frame(n_weeks=10, per=4, excess=2.0, noise=0.5, fam="Trend"):
     for w in range(n_weeks):
         d = pd.Timestamp("2026-07-06") + pd.Timedelta(weeks=w)
         for _ in range(per):
+            x = excess + rng.normal(0, noise)
             rows.append({"family_names": fam, "rec_date": d, "entry_date": d,
-                         "excess_21": excess + rng.normal(0, noise)})
+                         "excess_21": x, "excess_ew_21": x})
     return pd.DataFrame(rows)
 
 

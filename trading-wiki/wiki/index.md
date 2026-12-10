@@ -1,12 +1,12 @@
 ---
 title: "Wiki Index"
-updated: 2026-12-08
-pages: 364
-sources_ingested: 124
+updated: 2026-12-10
+pages: 366
+sources_ingested: 125
 ---
 
 # Trading Wiki — Index
-_Last updated: 2026-12-08 | Pages: 364 | Sources ingested: 124_
+_Last updated: 2026-12-10 | Pages: 366 | Sources ingested: 125_
 <!-- Counting convention, stated because these two counters silently drifted to
      TWO DIFFERENT wrong numbers before 2026-08-07 (see B-27 in
      analyses/Open-Backlog.md): "Pages" = every .md under wiki/ EXCLUDING the
@@ -21,6 +21,7 @@ _Last updated: 2026-12-08 | Pages: 364 | Sources ingested: 124_
 ## Sources
 | Page | Type | Date | Key Topics |
 |------|------|------|------------|
+| [GitHub-keptaduona-wickline](sources/GitHub-keptaduona-wickline.md) | GitHub repo (MIT) | 2026-12-10 | Open-source charting app: step replay, log scale, synced panes, ratio charts, JavaScript strategies. Sound fill rules, but no baseline or significance test, and its pivots look ahead |
 | [Web-eVector-Event-Vector-Markets](sources/Web-eVector-Event-Vector-Markets.md) | Web app | 2026-10-26 | eVector (US): the day as a map of events with measured vs hypothesis links, a 7-state momentum lifecycle (Ignition → Acceleration → Expansion → Healthy Pullback → Weakening → Breakdown) with plain glosses, a market→sector→industry→theme context ladder, a narrated 'Tour this chart', E/N/M/⚡ chart markers, and calls graded by the market. Owner likes the design (serif display, warm canvas, one question per section). Nothing measured publicly. Adoption candidates **B-185…B-189** |
 | [Web-Flagium-Structural-Risk-Attribution](sources/Web-Flagium-Structural-Risk-Attribution.md) | web app | 2026-10-27 | Flagium AI |
 | [Design-Resources-For-Developers](sources/Design-Resources-For-Developers.md) | GitHub list | 2026-10-13 | Curated design-link list (not software, not an MCP). Desk shortlist: contrast/colour-blind checkers, self-hosted fonts, one icon family, Carbon/Primer/Fluent for dark data-dense UI. Feeds B-161…B-164 |
@@ -266,6 +267,7 @@ _Last updated: 2026-12-08 | Pages: 364 | Sources ingested: 124_
 ## Analyses
 | Page | Date | Topic |
 |------|------|-------|
+| [Wickline-Gap-Analysis-and-Backtest-Audit](analyses/Wickline-Gap-Analysis-and-Backtest-Audit.md) | 2026-12-10 | Ranked chart features to adopt, and a test plan anchored on `backtest.py`. **Found five August run dates holding other stocks' prices (332 of 610 matured picks)**, plus untradable and short plans mis-scored by the audit |
 | [Pre-Open-Gap-Reasons-Assessment](analyses/Pre-Open-Gap-Reasons-Assessment.md) | 2026-11-29 | **Assessment only, nothing built:** a Pre-Open Gaps card with reasons as ontology impact nodes. Free NSE feeds suffice. On 30-Nov only 5–29% of ≥2% gappers had a filing, so most rows read "no reason on record". A corporate-action gate is mandatory (TECHM −49.8% and INTERARCH −79.7% were ex-date artefacts). Reason tiers T0–T5, with the LLM as summariser only. A closed-vocabulary impact graph. Placement: Home "What moved today". A 07:00 ET capture job. Ledger retention class (b). ≈8–9 days. 6 open questions |
 | [Plan-Odds-Baseline-Robust](analyses/Plan-Odds-Baseline-Robust.md) | 2026-11-03 | B-183c: plan odds with d clipped at ±3R and a strict placebo gate — gate passed; 8 BEATS, 8 AT, 6 BELOW, 1 THIN; 14 card lines live |
 | [Plan-Odds-Baseline-Measured](analyses/Plan-Odds-Baseline-Measured.md) | 2026-11-03 | B-183 result: scanner plans vs a drift-free no-edge baseline — 8 BEATS (4 robust), 11 AT, 2 BELOW; placebo caveats; card labels held |

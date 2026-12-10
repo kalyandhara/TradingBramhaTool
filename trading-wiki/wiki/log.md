@@ -1,6 +1,23 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-12-10] fix | Recommendation audit: bearish signals judged by direction
+- Scanner hits carry a side; a fall after a bearish signal now counts as right. Four bearish "weight down" proposals reversed to "up".
+- Proposals must now clear t = 2 against the equal-weight NIFTY 500 too: scanner proposals go from nine to none.
+- None of the nine scanner proposals clears t = 2 against the equal-weight or smallcap benchmark. Details: [[analyses/Wickline-Gap-Analysis-and-Backtest-Audit]].
+
+## [2026-12-10] fix | Recommendation audit: contaminated dates, plan scoring, split-adjusted levels
+- Five August run dates excluded; untradable plans set aside; shorts scored as shorts; levels follow splits; single-stock downloads locked.
+- Clean shortlist result: n=325, median 21-session excess +0.04%, entry-week t −0.51, target-first 21.4%. No significant edge, as before.
+- 4 pending proposals withdrawn; 4 of 5 accepted ones no longer clear the bar. Details: [[analyses/Wickline-Gap-Analysis-and-Backtest-Audit]].
+
+## [2026-12-10] ingest | GitHub keptaduona/wickline: chart gaps and backtest-case audit
+- Source: [[sources/GitHub-keptaduona-wickline]] (commit `e237ccb`, MIT; read, not run). Analysis: [[analyses/Wickline-Gap-Analysis-and-Backtest-Audit]].
+- **Decision proposed:** anchor test cases on `backtest.py`, borrow Wickline's fill scenarios, and treat the Recommendation Audit as a dataset only after repair.
+- **Found in our own data:** run dates 08-03, 08-05, 08-09, 08-13 and 08-14 stored other stocks' closes. Without them, median 21-session excess goes from +0.27% (t 2.49 per pick) to −0.06% (t −0.40). The entry-week reading (no significant edge) is unchanged.
+- **Also found:** `plan_outcome` scores untradable and short plans; plan levels ignore splits; the replay's "before" pane can show server overlays built from later bars; gapped stops fill at the stop price (about −0.004R).
+- Not fixed at ingest; see the fix entry above. Pages updated: [[analyses/Recommendation-Audit-Roadmap]], [[analyses/Backtest-Harness]], index.
+
 ## [2026-12-08] fix | Single Python interpreter — the two-install hazard is closed (x0b)
 - `pythoncore-3.14-64` is now the ONE repo interpreter: all scheduled `.bat`s
   already used it; `start_desk.bat`, `start.bat`, `.claude/launch.json`,

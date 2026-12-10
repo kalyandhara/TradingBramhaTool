@@ -21,6 +21,13 @@ the open of the first session after the recommendation session.
 Every return is also measured against benchmarks over the SAME dates (open on
 the entry day → close on the exit day): NIFTY 500 (market), Smallcap 250 (the
 size most picks live in) and the pick's sector index where one maps.
+
+Direction — stored as price facts, judged by the signal's side
+--------------------------------------------------------------
+`ret_21 = -8` always means the stock fell 8%. A row's `side` says what the signal
+claimed: 'long' (the default), 'short' (a bearish scanner) or 'neutral' (no claim).
+Every judgement — failure, rates, t, proposals, verdicts — first goes through
+`directional`, which flips shorts and blanks neutrals.
 """
 from __future__ import annotations
 
@@ -55,6 +62,16 @@ PICK_SPIKE_PCT = 8.0         # untested prior: pick-day close vs the previous cl
 #: (split/bonus), not a price move: NSE circuit bands cap most stocks at ±20%.
 #: HEG printed −62.6% on 2026-09-07 then traded on at the new level.
 SPLIT_SUSPECT_PCT = 35.0
+#: A run date on which at least this many picks share an identical stored close with
+#: another pick holds other stocks' prices (downloads crossed between threads). Two
+#: can coincide; the five bad dates had 7-62, and the 65 clean ones had none.
+CONTAMINATED_MIN_ROWS = 4
+#: After splits, a stored close further than this from the stock's own bars means the
+#: plan's levels cannot be compared with those bars.
+LEVEL_MISMATCH_PCT = 10.0
+#: Plan outcomes that say what the price did. The others (`not_tradable`,
+#: `bad_levels`) are plans that could not be judged, and stay out of every rate.
+PLAN_JUDGED: tuple[str, ...] = ("target_first", "stop_first", "ambiguous", "neither")
 MIN_N = 30                   # attribution cells below this are "insufficient"
 
 #: Primary-tag precedence: the first that applies explains the failure.
@@ -65,6 +82,51 @@ UNEXPLAINED = "STOCK_SPECIFIC"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Direction
+# ──────────────────────────────────────────────────────────────────────────────
+_FLIP_PREFIX = ("ret_", "excess_", "mkt_", "sec_")
+_FLIP = ("ext_vs_ema20",)
+#: (best-for-a-long, worst-for-a-long): a short swaps them, negating % moves.
+_SWAP_NEG = (("mfe", "mae"), ("best_day", "worst_day"))
+_SWAP = (("days_to_mfe", "days_to_mae"), ("broke_high20_by", "broke_low20_by"))
+_JUDGED_PREFIX = ("ret_", "excess_")
+
+
+def directional(df: pd.DataFrame) -> pd.DataFrame:
+    """Copy of `df` with every move expressed in the signal's direction: a short's
+    returns, excesses and benchmark moves are negated and its best/worst swapped, so
+    positive means the signal was right. A neutral row's returns are blanked, so it
+    is never judged. No `side` column = all long. Applying it twice changes nothing."""
+    if "side" not in df or "_directional" in df:
+        return df
+    out = df.copy()
+    out["_directional"] = True
+    short, neutral = out["side"].eq("short"), out["side"].eq("neutral")
+    if not (short.any() or neutral.any()):
+        return out
+    num = lambda c: pd.to_numeric(out[c], errors="coerce")       # noqa: E731
+    for c in [c for c in out if str(c).startswith(_FLIP_PREFIX) or c in _FLIP]:
+        out[c] = num(c).where(~short, -num(c))
+        if c.startswith(_JUDGED_PREFIX):
+            out[c] = out[c].where(~neutral)
+    for pairs, sign in ((_SWAP_NEG, -1), (_SWAP, 1)):
+        for a, b in pairs:
+            va = num(a) if a in out else pd.Series(float("nan"), index=out.index)
+            vb = num(b) if b in out else pd.Series(float("nan"), index=out.index)
+            for c, own, other in ((a, va, vb), (b, vb, va)):
+                if c in out:
+                    out[c] = own.where(~short, sign * other)
+    return out
+
+
+def directional_row(ep: pd.Series | dict) -> pd.Series | dict:
+    """`directional` for one episode (a dict or a row)."""
+    if ep.get("side") not in ("short", "neutral") or ep.get("_directional") is True:
+        return ep
+    return directional(pd.DataFrame([dict(ep)])).iloc[0]
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # Episodes
 # ──────────────────────────────────────────────────────────────────────────────
 def rec_session(run_date, sessions: pd.DatetimeIndex) -> pd.Timestamp | None:
@@ -72,6 +134,18 @@ def rec_session(run_date, sessions: pd.DatetimeIndex) -> pd.Timestamp | None:
     ts = pd.Timestamp(run_date)
     i = sessions.searchsorted(ts, side="right") - 1
     return sessions[i] if i >= 0 else None
+
+
+def contaminated_run_dates(recs: pd.DataFrame,
+                           min_rows: int = CONTAMINATED_MIN_ROWS) -> dict[pd.Timestamp, int]:
+    """{run_date: picks sharing an identical stored close with another symbol} for the
+    run dates that hold other stocks' prices. Empty when `recs` stores no close."""
+    if recs.empty or "close" not in recs:
+        return {}
+    d = recs.dropna(subset=["close"]).drop_duplicates(["run_date", "symbol"])
+    shared = d.duplicated(["run_date", "close"], keep=False)
+    n = shared.groupby(pd.to_datetime(d["run_date"])).sum()
+    return {day: int(v) for day, v in n.items() if v >= min_rows}
 
 
 def build_episodes(recs: pd.DataFrame, sessions: pd.DatetimeIndex,
@@ -173,18 +247,64 @@ def pick_day_flags(before: pd.DataFrame, market: pd.DataFrame | None,
     return out
 
 
-def plan_outcome(after: pd.DataFrame, stop, target) -> tuple[str | None, int | None]:
+def _level(v) -> float | None:
+    return None if v is None or pd.isna(v) else float(v)
+
+
+def plan_side(entry, stop, target) -> str | None:
+    """'short' when the stop sits above the target (or, with no target, above the
+    planned entry); 'long' otherwise. None without a stop."""
+    entry, stop, target = _level(entry), _level(stop), _level(target)
+    if stop is None:
+        return None
+    ref = target if target is not None else entry
+    return "short" if ref is not None and stop > ref else "long"
+
+
+def level_scale(rec: pd.Timestamp, splits: pd.Series | None) -> float:
+    """What a price quoted on `rec` is multiplied by to match today's split-adjusted
+    bars: one over the product of the splits after it (1:1 bonus → 0.5)."""
+    if splits is None or splits.empty:
+        return 1.0
+    later = splits[(splits.index > rec) & (splits > 0)]
+    return float(1.0 / later.prod()) if len(later) else 1.0
+
+
+def levels_match(close, scale: float, bars: pd.DataFrame, rec: pd.Timestamp) -> bool:
+    """Is the stored pick-day close (after splits) this stock's price? Compared with
+    the sessions around `rec`, because some runs stored the session before it. True
+    when no close was stored: nothing says otherwise."""
+    close = _level(close)
+    if not close:
+        return True
+    near = pd.concat([bars.loc[bars.index <= rec, "close"].tail(3),
+                      bars.loc[bars.index > rec, "close"].head(1)])
+    gap = (near / (close * scale) - 1).abs().min() * 100
+    return bool(pd.isna(gap) or gap <= LEVEL_MISMATCH_PCT)
+
+
+def plan_outcome(after: pd.DataFrame, stop, target,
+                 side: str | None = None) -> tuple[str | None, int | None]:
     """First of stop/target touched, walking daily bars from the entry session.
 
     Returns (outcome, sessions_to_outcome). A bar that spans BOTH levels is
     'ambiguous' (daily bars cannot order them); stats count it as stop-first.
+    'not_tradable' = the entry open was already at or past the stop or the target,
+    so the plan could not have been taken. `side` defaults to `plan_side`.
     """
-    if stop is None or pd.isna(stop):
+    stop, target = _level(stop), _level(target)
+    if stop is None or after.empty:
         return None, None
-    has_target = target is not None and not pd.isna(target)
+    short = (side or plan_side(None, stop, target)) == "short"
+    has_target = target is not None
+    o = float(after["open"].iloc[0])
+    past_stop = o >= stop if short else o <= stop
+    past_target = has_target and (o <= target if short else o >= target)
+    if past_stop or past_target:
+        return "not_tradable", None
     for i, (_, b) in enumerate(after.iterrows(), 1):
-        hit_stop = b["low"] <= stop
-        hit_tgt = has_target and b["high"] >= target
+        hit_stop = b["high"] >= stop if short else b["low"] <= stop
+        hit_tgt = has_target and (b["low"] <= target if short else b["high"] >= target)
         if hit_stop and hit_tgt:
             return "ambiguous", i
         if hit_stop:
@@ -199,12 +319,13 @@ def episode_outcome(ep: pd.Series | dict, bars: pd.DataFrame | None,
                     sector: pd.DataFrame | None = None,
                     as_of: date | None = None,
                     horizons: tuple[int, ...] = HORIZONS,
-                    ew=None) -> dict:
+                    ew=None, splits: pd.Series | None = None) -> dict:
     """Everything the audit records about one episode. Never raises on thin data.
 
     `horizons` differ by source (Hidden Treasures is quarterly). `ew(entry_day,
     exit_day)` is the equal-weight universe return over the same dates (A3): the
     "random pick from the same pool" baseline, beside the cap-weighted indices.
+    `splits` (ex-date → ratio) moves the plan's levels onto the adjusted bars.
     """
     rec = pd.Timestamp(ep["rec_date"])
     out: dict = {"episode_id": ep["episode_id"]}
@@ -268,27 +389,44 @@ def episode_outcome(ep: pd.Series | dict, bars: pd.DataFrame | None,
     out["mfe"] = _pct(win["high"].max(), entry_px)
     out["mae"] = _pct(win["low"].min(), entry_px)
     out["days_to_mfe"] = int(np.argmax(win["high"].to_numpy())) + 1
+    out["days_to_mae"] = int(np.argmin(win["low"].to_numpy())) + 1
 
-    po, n_po = plan_outcome(after.head(span), ep.get("stop"), ep.get("target"))
+    scale = level_scale(rec, splits)
+    stop, target = (None if v is None else v * scale
+                    for v in (_level(ep.get("stop")), _level(ep.get("target"))))
+    side = plan_side(ep.get("entry"), ep.get("stop"), ep.get("target"))
+    comparable = levels_match(ep.get("close"), scale, bars, rec)
+    if stop is None:
+        po, n_po = None, None
+    elif not comparable:
+        po, n_po = "bad_levels", None
+    else:
+        po, n_po = plan_outcome(after.head(span), stop, target, side)
     out["plan_outcome"], out["plan_sessions"] = po, n_po
+    out["plan_side"], out["plan_scale"] = side, scale
 
     before = bars[bars.index <= rec]
     if len(before) >= 1:
         ema20 = before["close"].ewm(span=20, adjust=False).mean().iloc[-1]
         out["ext_vs_ema20"] = _pct(before["close"].iloc[-1], ema20)
         out["low20_at_rec"] = float(before["low"].tail(20).min())
+        out["high20_at_rec"] = float(before["high"].tail(20).max())
         if "volume" in before:
             out["turnover10_at_rec"] = float(
                 (before["close"] * before["volume"]).tail(10).mean())
-    out["worst_day"] = (float(after["close"].head(span).pct_change().min() * 100)
-                        if len(after) > 1 else None)
+    day_moves = after["close"].head(span).pct_change() * 100
+    out["worst_day"], out["best_day"] = ((float(day_moves.min()), float(day_moves.max()))
+                                         if len(after) > 1 else (None, None))
     out["broke_low20_by"] = (
         bool((after["close"].head(SETUP_FAIL_SESSIONS) < out["low20_at_rec"]).any())
         if "low20_at_rec" in out else None)
+    out["broke_high20_by"] = (
+        bool((after["close"].head(SETUP_FAIL_SESSIONS) > out["high20_at_rec"]).any())
+        if "high20_at_rec" in out else None)
 
     # Counterfactual entry studies (delayed entry T1-T5 and pullback PB at headline horizon)
-    stop = ep.get("stop")
-    if pd.isna(stop):
+    # These are long entries: a short plan's stop, or one on another scale, says nothing.
+    if side != "long" or not comparable:
         stop = None
 
     def _measure_counterfactual(entry_idx):
@@ -342,22 +480,29 @@ def _num(v) -> float | None:
 
 def is_failure(o: dict, h: int = HEADLINE_H) -> bool:
     """A failure at horizon h: raw or excess return past its line, or the stop
-    went first inside the horizon. Unmatured and data-suspect episodes are not judged."""
+    went first inside the horizon. Unmatured and data-suspect episodes are not judged.
+    Judged in the signal's direction (`side`); a signal with no side never fails."""
+    if o.get("side") == "neutral":
+        return False
+    o = directional_row(o)
     if o.get("status") == "no_data":
         return True
-    if o.get("status") == "data_suspect":
+    if o.get("status") in ("data_suspect", "excluded"):
         return False
     ret, exc = _num(o.get(f"ret_{h}")), _num(o.get(f"excess_{h}"))
     if ret is None:
         return False
     stop_first = (o.get("plan_outcome") in ("stop_first", "ambiguous")
                   and (o.get("plan_sessions") or 10**9) <= h)
-    return (ret <= FAIL_RET_PCT or (exc is not None and exc <= FAIL_EXCESS_PCT)
-            or stop_first)
+    return bool(ret <= FAIL_RET_PCT or (exc is not None and exc <= FAIL_EXCESS_PCT)
+                or stop_first)
 
 
 def postmortem_tags(ep: pd.Series | dict, o: dict, h: int = HEADLINE_H) -> list[str]:
-    """Every tag that applies, in TAG_ORDER. Not exclusive; [0] is primary."""
+    """Every tag that applies, in TAG_ORDER. Not exclusive; [0] is primary. For a
+    bearish signal each reads the other way: MARKET_DRAG = the market rose, CHASED =
+    it was already far below EMA 20, SETUP_FAILED = it broke the 20-day high."""
+    o = directional_row(o)
     if o.get("status") == "no_data":
         return ["NO_DATA"]
     tags = []
@@ -373,7 +518,7 @@ def postmortem_tags(ep: pd.Series | dict, o: dict, h: int = HEADLINE_H) -> list[
         tags.append("EVENT_GAP")
     early_stop = (o.get("plan_outcome") in ("stop_first", "ambiguous")
                   and (o.get("plan_sessions") or 10**9) <= SETUP_FAIL_SESSIONS)
-    if early_stop or o.get("broke_low20_by"):
+    if early_stop or _num(o.get("broke_low20_by")):
         tags.append("SETUP_FAILED")
     ext = _num(o.get("ext_vs_ema20"))
     if ext is not None and ext > CHASED_ABOVE_EMA_PCT:
@@ -408,18 +553,22 @@ def _col(df: pd.DataFrame, name: str) -> pd.Series:
 
 
 def summarise(df: pd.DataFrame, h: int = HEADLINE_H) -> dict:
-    """Headline numbers over episodes matured at horizon h."""
+    """Headline numbers over episodes matured at horizon h, in the signals' direction."""
+    df = directional(df)
     r, e, esc = _col(df, f"ret_{h}"), _col(df, f"excess_{h}"), _col(df, f"excess_sc_{h}")
     eew = _col(df, f"excess_ew_{h}")
     m = r.notna()
     po = df.get("plan_outcome")
-    plans = po[po.notna() & m] if po is not None else pd.Series(dtype=object)
+    planned = po[po.notna() & m] if po is not None else pd.Series(dtype=object)
+    plans = planned[planned.isin(PLAN_JUDGED)]
     decided = plans[plans != "neither"]
     return {
         "h": h, "episodes": int(len(df)), "n": int(m.sum()),
         "no_data": int((df.get("status") == "no_data").sum()),
         "pending": int((df.get("status") == "pending").sum()),
         "data_suspect": int((df.get("status") == "data_suspect").sum()),
+        "excluded": int((df.get("status") == "excluded").sum()),
+        "no_side": int((df["side"] == "neutral").sum()) if "side" in df else 0,
         "hit_rate": _rate(r[m] > 0),
         "beat_market_rate": _rate(e[e.notna()] > 0),
         "mean_ret": _f(r[m].mean()), "median_ret": _f(r[m].median()),
@@ -432,6 +581,8 @@ def summarise(df: pd.DataFrame, h: int = HEADLINE_H) -> dict:
         "median_mfe": _f(_col(df, "mfe")[m].median()),
         "median_mae": _f(_col(df, "mae")[m].median()),
         "plans": int(len(plans)),
+        "plans_not_tradable": int((planned == "not_tradable").sum()),
+        "plans_bad_levels": int((planned == "bad_levels").sum()),
         "target_first_rate": _rate(decided == "target_first") if len(decided) else None,
         "failures": int(df.get("failure", pd.Series(dtype=bool)).fillna(False).sum()),
     }
@@ -470,6 +621,7 @@ def attribution(df: pd.DataFrame, by: str, h: int = HEADLINE_H,
                 min_n: int = MIN_N) -> pd.DataFrame:
     """Median/mean excess, hit rate, n and t per value of `by`. Multi-valued
     text columns (comma lists like family_names) count an episode once per value."""
+    df = directional(df)
     col = f"excess_{h}"
     d = df[df[col].notna()].copy() if col in df else df.iloc[0:0]
     if d.empty or by not in d:
@@ -491,6 +643,7 @@ def attribution(df: pd.DataFrame, by: str, h: int = HEADLINE_H,
 
 def cohorts(df: pd.DataFrame, horizons: tuple[int, ...] = HORIZONS) -> pd.DataFrame:
     """Recommendation month × horizon: n, median excess, beat-market rate."""
+    df = directional(df)
     if df.empty:
         return pd.DataFrame()
     d = df.assign(month=pd.to_datetime(df["rec_date"]).dt.to_period("M").astype(str))
@@ -517,19 +670,23 @@ def paper_portfolio(df: pd.DataFrame, bars: dict[str, pd.DataFrame],
     basket of volatile small caps every day bleeds (volatility drag) and would
     not match the per-episode returns the rest of the audit reports — the
     first backfill showed −14% for that basket against a +1.2% median excess.
+
+    A bearish signal sells ₹1 short, and so does its shadow; a neutral one is skipped.
     """
     paths, shadows = [], []
     for _, ep in df.iterrows():
         b = bars.get(ep["symbol"])
-        if b is None or pd.isna(ep.get("entry_date")):
+        if b is None or pd.isna(ep.get("entry_date")) or ep.get("side") == "neutral":
             continue
         start = pd.Timestamp(ep["entry_date"])
         held = b[b.index >= start].head(hold)
         mk = market[market.index >= start].head(len(held))
         if held.empty or mk.empty:
             continue
-        paths.append(held["close"] / held["open"].iloc[0])
-        shadows.append(mk["close"] / mk["open"].iloc[0])
+        p, s = held["close"] / held["open"].iloc[0], mk["close"] / mk["open"].iloc[0]
+        short = ep.get("side") == "short"
+        paths.append(2 - p if short else p)
+        shadows.append(2 - s if short else s)
     if not paths:
         return pd.DataFrame(columns=["basket", "market", "active"])
     idx = market.index[(market.index >= min(p.index[0] for p in paths))
@@ -563,8 +720,10 @@ PROPOSAL_MIN_MONTHS = 2   # a slice must hold up across more than one monthly ba
 def slice_rows(df: pd.DataFrame, by: str, h: int = HEADLINE_H,
                min_n: int = MIN_N) -> list[dict]:
     """Per value of `by`: n, median excess, the entry-week t and how many
-    recommendation months the value appears in. Comma lists are exploded."""
-    col = f"excess_{h}"
+    recommendation months the value appears in. Comma lists are exploded. `sides`
+    names the directions the slice's signals pointed."""
+    df = directional(df)
+    col, ew = f"excess_{h}", f"excess_ew_{h}"
     if df.empty or by not in df or col not in df:
         return []
     d = df[df[col].notna()].copy()
@@ -576,9 +735,13 @@ def slice_rows(df: pd.DataFrame, by: str, h: int = HEADLINE_H,
     for key, g in d.groupby(by):
         e = pd.to_numeric(g[col], errors="coerce")
         months = pd.to_datetime(g["rec_date"]).dt.to_period("M").nunique()
+        w = pd.to_numeric(g[ew], errors="coerce") if ew in g else None
         out.append({"slice": by, "value": str(key), "n": int(len(g)),
                     "median_excess": _f(e.median()), "t_weekly": weekly_t(g, e),
-                    "months": int(months), "sufficient": len(g) >= min_n})
+                    "median_excess_ew": None if w is None else _f(w.median()),
+                    "t_weekly_ew": None if w is None else weekly_t(g, w),
+                    "months": int(months), "sufficient": len(g) >= min_n,
+                    "sides": sorted(set(g["side"].dropna())) if "side" in g else ["long"]})
     return out
 
 
@@ -586,18 +749,32 @@ def propose(df: pd.DataFrame, by: tuple[str, ...], h: int = HEADLINE_H,
             min_n: int = MIN_N) -> list[dict]:
     """Slices that clear n >= min_n, |entry-week t| >= PROPOSAL_T and appear in
     >= PROPOSAL_MIN_MONTHS monthly batches, each with a one-line proposal. The
-    owner decides; nothing here changes a weight."""
+    owner decides; nothing here changes a weight.
+
+    Both benchmarks must say the same thing: NIFTY 500 and the equal-weight NIFTY
+    500, each with its median and its t on the same side. The index alone let nine
+    scanner slices through that only showed the average stock lagging it. A missing
+    equal-weight reading is no evidence, so no proposal."""
+    def clears(t, med, sign) -> bool:
+        return t is not None and med is not None and sign * t >= PROPOSAL_T and sign * med > 0
+
     out = []
     for col in by:
         for r in slice_rows(df, col, h, min_n):
-            t = r["t_weekly"]
-            if (not r["sufficient"] or t is None or abs(t) < PROPOSAL_T
-                    or r["months"] < PROPOSAL_MIN_MONTHS or r["value"] == "(none)"):
+            t, t_ew = r["t_weekly"], r["t_weekly_ew"]
+            sign = 1 if (t or 0) > 0 else -1
+            if (not r["sufficient"] or r["months"] < PROPOSAL_MIN_MONTHS
+                    or r["value"] == "(none)" or not clears(t, r["median_excess"], sign)
+                    or not clears(t_ew, r["median_excess_ew"], sign)):
                 continue
-            way = "up" if t > 0 else "down"
-            r["proposal"] = (f"{col} = {r['value']}: n={r['n']}, median {h}-session excess "
-                             f"{r['median_excess']:+.2f}%, entry-week t={t:.2f} over "
-                             f"{r['months']} months -> review weight {way}")
+            way = "up" if sign > 0 else "down"
+            kind = {("short",): " (bearish: + means the stocks lagged NIFTY 500)",
+                    ("long", "short"): " (two-way: + means the signal was right)"
+                    }.get(tuple(r["sides"]), "")
+            r["proposal"] = (f"{col} = {r['value']}{kind}: n={r['n']}, median {h}-session "
+                             f"excess {r['median_excess']:+.2f}%, entry-week t={t:.2f} "
+                             f"(vs the average stock {r['median_excess_ew']:+.2f}%, "
+                             f"t={t_ew:.2f}) over {r['months']} months -> review weight {way}")
             r["direction"] = way
             out.append(r)
     return out
