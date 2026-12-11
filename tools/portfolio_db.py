@@ -194,6 +194,7 @@ def init_db() -> None:
             );
             """
         )
+        _ensure_watchlist_history(conn)
         # Red-flag evaluation history (B-191). One row per (symbol, flag key,
         # evaluation date) so the Stock Analyzer can say "new this quarter" or
         # "cleared in Q1" — first_seen, duration_quarters, momentum, resolved.
@@ -881,6 +882,119 @@ def get_watchlist() -> pd.DataFrame:
         conn.close()
 
 
+def _ensure_watchlist_history(conn: sqlite3.Connection) -> None:
+    """One row per stay on a list (SCD2): `removed_at` NULL means still on it.
+
+    Kept by triggers, not by the add/remove functions, so every writer is
+    covered. `INSERT OR REPLACE` on a name already listed fires only the INSERT
+    trigger, which skips a name with an open stay: the first date survives.
+    `list_id` 0 is the default `watchlist`. Names already on a list when this
+    table first appears are opened from their stored date.
+    """
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS watchlist_history (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            list_id    INTEGER NOT NULL DEFAULT 0,
+            list_name  TEXT NOT NULL DEFAULT 'Watchlist',
+            symbol     TEXT NOT NULL,
+            added_at   TEXT NOT NULL,
+            removed_at TEXT,
+            source     TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_wlh_open
+            ON watchlist_history(list_id, symbol) WHERE removed_at IS NULL;
+
+        CREATE TRIGGER IF NOT EXISTS trg_wlh_add AFTER INSERT ON watchlist BEGIN
+            INSERT INTO watchlist_history (symbol, added_at, source)
+            SELECT NEW.symbol, datetime('now', 'localtime'), NEW.notes
+            WHERE NOT EXISTS (SELECT 1 FROM watchlist_history WHERE list_id = 0
+                              AND symbol = NEW.symbol AND removed_at IS NULL);
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_wlh_remove AFTER DELETE ON watchlist BEGIN
+            UPDATE watchlist_history SET removed_at = datetime('now', 'localtime')
+            WHERE list_id = 0 AND symbol = OLD.symbol AND removed_at IS NULL;
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_wlh_item_add AFTER INSERT ON watchlist_items BEGIN
+            INSERT INTO watchlist_history (list_id, list_name, symbol, added_at)
+            SELECT NEW.list_id,
+                   COALESCE((SELECT name FROM watchlists WHERE id = NEW.list_id), '?'),
+                   NEW.symbol, datetime('now', 'localtime')
+            WHERE NOT EXISTS (SELECT 1 FROM watchlist_history WHERE list_id = NEW.list_id
+                              AND symbol = NEW.symbol AND removed_at IS NULL);
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_wlh_item_remove AFTER DELETE ON watchlist_items BEGIN
+            UPDATE watchlist_history SET removed_at = datetime('now', 'localtime')
+            WHERE list_id = OLD.list_id AND symbol = OLD.symbol AND removed_at IS NULL;
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_wlh_rename AFTER UPDATE OF name ON watchlists BEGIN
+            UPDATE watchlist_history SET list_name = NEW.name WHERE list_id = NEW.id;
+        END;
+
+        INSERT OR IGNORE INTO watchlist_history (symbol, added_at, source)
+            SELECT symbol, added_date, notes FROM watchlist;
+        INSERT OR IGNORE INTO watchlist_history (list_id, list_name, symbol, added_at)
+            SELECT i.list_id, w.name, i.symbol, i.added_date
+            FROM watchlist_items i JOIN watchlists w ON w.id = i.list_id;
+    """)
+
+
+def get_watchlist_history() -> pd.DataFrame:
+    """Every stay on every list: those still on a list first, then newest first."""
+    conn = get_connection()
+    try:
+        return pd.read_sql_query(
+            "SELECT list_name, symbol, added_at, removed_at, source FROM watchlist_history "
+            "ORDER BY removed_at IS NOT NULL, COALESCE(removed_at, added_at) DESC, id DESC", conn)
+    finally:
+        conn.close()
+
+
+def get_screener_hits(symbol: str) -> pd.DataFrame:
+    """`run_date, screener, rank` for every stored screen that listed one stock."""
+    s = symbol.strip().upper()
+    conn = get_connection()
+    try:
+        _ensure_scanner_cache_table(conn)
+        _ensure_hidden_treasures_table(conn)
+        return pd.read_sql_query(
+            "SELECT run_date, scanner_name AS screener, NULL AS rank "
+            "FROM scanner_run_cache WHERE symbol = ? "
+            "UNION ALL SELECT run_date, 'Opportunity Hub', rank "
+            "FROM daily_opportunities WHERE symbol = ? "
+            "UNION ALL SELECT run_date, 'Hidden Treasures', rank "
+            "FROM hidden_treasures WHERE symbol = ? ORDER BY 1, 2", conn, params=(s, s, s))
+    finally:
+        conn.close()
+
+
+def get_screener_runs() -> pd.DataFrame:
+    """`run_date, screener` for every stored run that listed at least one stock.
+    A run that found nothing stores no rows, so it is not here."""
+    conn = get_connection()
+    try:
+        _ensure_scanner_cache_table(conn)
+        _ensure_hidden_treasures_table(conn)
+        return pd.read_sql_query(
+            "SELECT DISTINCT run_date, scanner_name AS screener FROM scanner_run_cache "
+            "UNION SELECT DISTINCT run_date, 'Opportunity Hub' FROM daily_opportunities "
+            "UNION SELECT DISTINCT run_date, 'Hidden Treasures' FROM hidden_treasures", conn)
+    finally:
+        conn.close()
+
+
+def get_screened_symbols() -> list[str]:
+    """Every stock any stored screen has listed, A to Z."""
+    conn = get_connection()
+    try:
+        _ensure_scanner_cache_table(conn)
+        _ensure_hidden_treasures_table(conn)
+        return [r[0] for r in conn.execute(
+            "SELECT symbol FROM scanner_run_cache UNION SELECT symbol FROM daily_opportunities "
+            "UNION SELECT symbol FROM hidden_treasures ORDER BY 1")]
+    finally:
+        conn.close()
+
+
 # ── Named watchlists ─────────────────────────────────────────────────────────
 # The default list is `watchlist` (above); these are the user-named extras.
 # Names are unique ignoring case, so "Banks" and "banks" are one list.
@@ -1356,6 +1470,8 @@ def _ensure_scanner_cache_table(conn: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_src_scanner_date
             ON scanner_run_cache(scanner_name, run_date);
+        CREATE INDEX IF NOT EXISTS idx_src_symbol
+            ON scanner_run_cache(symbol, run_date);
     """)
 
 

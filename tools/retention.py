@@ -113,7 +113,7 @@ RULES: tuple[Rule, ...] = (
         "daily_opportunities", "daily_opportunity_cards", "hidden_treasures",
         "scanner_run_cache", "equity_snapshots", "sentiment_history",
         "pcr_index_history", "rs_rank_walk", "universe_ratings", "positions",
-        "watchlist", "watchlist_items", "watchlists", "symbol_notes",
+        "watchlist", "watchlist_items", "watchlists", "watchlist_history", "symbol_notes",
         "scanner_saved", "settings", "alerts")) + (
         "db:reversal_calendar.db:*", "db:llm_reads.db:*"),
         note="rec_audit_job rebuilds from ALL of the first four every night"),

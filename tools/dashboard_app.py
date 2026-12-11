@@ -1110,7 +1110,7 @@ PAGE_GROUPS = {
                          "Breakout Scans", "High-Growth Screener", "SVP Structure", "Swing Edge Dashboard"],
     "Market Intel":     ["Market Health", "Indices Overview", "Stock Comparison", "Market Sentiment", "India Market Intel", "OI Momentum", "Earnings Calendar"],
     "Research":         ["Stock Analyzer", "Sector wise Navigation", "Strategy Hub", "Sector Map", "Astro Timing", "Telegram Signals", "Glossary"],
-    "Portfolio & Risk": ["Portfolio", "Watchlist", "Alerts", "Recommendation Audit"],
+    "Portfolio & Risk": ["Portfolio", "Watchlist", "Watchlist History", "Alerts", "Recommendation Audit"],
     "Ops":              ["Pipeline Log", "Scheduler Hub"],
 }
 
@@ -1148,6 +1148,7 @@ PAGE_BLURBS = {
     "Telegram Signals":     "SIGNAL · third-party · Ingested channel calls, parsed and tabulated",
     "Portfolio":            "RISK · Open positions, capital at risk, heat",
     "Watchlist":            "PLAN · Tracked names and their trade plans",
+    "Watchlist History":    "MONITOR · What you watched and when, and which screeners found each stock",
     "Alerts":               "MONITOR · Price and metric alerts you have armed",
     "Recommendation Audit": "MONITOR · How every past shortlist pick did since the day it was picked",
     "Pipeline Log":         "MONITOR · What the 4:05 PM batch did, and whether it failed",
@@ -5643,6 +5644,7 @@ if current_page == "Home":
 # ──────────────────────────────────────────────────────────────────────────────
 if current_page == "Watchlist":
     st.subheader("Watchlist")
+    st.caption(f"[Watchlist history]({uit.page_link('Watchlist History')}): what you watched and when, and which screeners found each stock.")
 
     with st.form("add_watchlist_form", clear_on_submit=True):
         c1, c2 = st.columns([1, 2])
