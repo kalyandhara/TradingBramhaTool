@@ -51,8 +51,9 @@ for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":%PORT% " ^| findstr LISTENI
 
 echo [2/3] Launching the desk in its own window ...
 cd /d "%REPO%"
+REM This PC only (127.0.0.1): no page needs a sign-in, so never open it to the network.
 start "Trading Bramha Desk :%PORT%" %PYTHON% -m streamlit run "%REPO%tools\dashboard_app.py" ^
-    --server.port %PORT% --server.headless true --browser.gatherUsageStats false
+    --server.address 127.0.0.1 --server.port %PORT% --server.headless true --browser.gatherUsageStats false
 
 echo [3/3] Waiting for the server to come up, then opening the browser ...
 timeout /t 12 /nobreak >nul
