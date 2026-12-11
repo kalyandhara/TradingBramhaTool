@@ -4254,7 +4254,8 @@ def _darvas_rows_table(df, key_prefix: str):
         out.sort_values("multiple", ascending=False),
         [{"key": "multiple", "label": "Vol ×", "fmt": "x", "width": 56},
          {"key": "sector", "label": "Sector", "fmt": "text", "width": 160}],
-        key=f"{key_prefix}_hv", close_col="close", pct_col="chg_pct")
+        key=f"{key_prefix}_hv", close_col="close", pct_col="chg_pct",
+        watch_note="Volume Shockers · Darvas")
     if _picked is None:   # component missing: the plain table, as before
         out = _with_chart_family(out, "symbol")
         import columns as _cols
@@ -4885,7 +4886,8 @@ def render_trending_stocks(key_prefix: str = "tr", *, include_volume: bool = Tru
             if dpages.home_scan_table(out, _wr.trend_columns(out, pct_col),
                                       key=f"{key_prefix}_{key}", close_col="close",
                                       pct_col=pct_col, pct_label=pct_label,
-                                      no_check=True, pct_plain=pct_plain) is not None:
+                                      no_check=True, pct_plain=pct_plain,
+                                      watch_note="What moved today") is not None:
                 return
             out = _with_chart_family(out, "symbol")
             import columns as _cols
@@ -5206,7 +5208,8 @@ def _render_institutional_volume(key_prefix: str) -> None:
     _hv = out.sort_values(["date", "rvol"], ascending=[False, False])
     _picked = dpages.home_scan_table(_hv, _iv_cols, key=f"{key_prefix}_hv",
                                      close_col="close", pct_col="chg_pct",
-                                     pct_label="Close · PPV day")
+                                     pct_label="Close · PPV day",
+                                     watch_note="Institutional volume · PPV ≥ 5x RVOL")
     if _picked is not None:
         # The % is the move on the PPV bar, not today's — the header says so.
         _c1, _c2 = st.columns([1, 2])
@@ -5282,7 +5285,7 @@ def _render_cpr_vp(key_prefix: str) -> None:
     import watch_rail as _wrl
     _hover = dpages.home_scan_table(out.rename(columns={"Symbol": "symbol"}), _wrl.CPR_COLUMNS,
                                     key=f"{key_prefix}_hv", close_col="Close", pct_col="Chg %",
-                                    no_check=True)
+                                    no_check=True, watch_note="CPR × Volume Profile")
     out = _with_chart_family(out, "Symbol")
     show_cols = ["Symbol", "Close", "Chg %", "RVOL", "CPR", "Band", "Confluence",
                  "Setups", "Bias", "sector"] + _CHART_FAMILY_COLS

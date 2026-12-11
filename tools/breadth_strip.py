@@ -564,7 +564,8 @@ def _bucket_table(k: str, df: pd.DataFrame, fmt: dict) -> None:
 
     shown = dpages.home_scan_table(
         df.rename(columns={"Symbol": "symbol"}), BUCKET_COLUMNS, key=f"bq_{k}_hv",
-        close_col="Close", pct_col="1D %", pct_label="Close · 1D", no_check=True)
+        close_col="Close", pct_col="1D %", pct_label="Close · 1D", no_check=True,
+        watch_note="Breadth bucket")
     if shown is None:
         st.dataframe(df, hide_index=True, column_config=fmt, use_container_width=True)
 
