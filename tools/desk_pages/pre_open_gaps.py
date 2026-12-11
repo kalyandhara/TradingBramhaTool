@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from urllib.parse import quote
 
+import functools
 import html as _html
 from pathlib import Path
 
@@ -252,6 +253,10 @@ def table_css() -> str:
         ".pog a.chartbtn{margin-left:6px;text-decoration:none;font-size:12px;opacity:.45;"
         "filter:grayscale(1)}"
         ".pog a.chartbtn:hover,.pog tr.row:hover a.chartbtn{opacity:1;filter:none}"
+        f".pog a.wl{{margin-left:6px;text-decoration:none;font-size:14px;cursor:pointer;"
+        f"color:{t['text_muted']}}}"
+        f".pog a.wl:hover,.pog a.wl.on{{color:{t['risk']}}}"
+        ".pog a.wl.on{cursor:default}"
         f".pog a.src{{color:{t['info']};text-decoration:none;margin-left:4px}}"
         ".pog td.spark{padding:0 4px;line-height:0}"
         ".pog .pill{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.04em;"
@@ -290,7 +295,17 @@ def _num_td(v: str) -> str:
     return f'<td class="num na">{_DASH}</td>' if v == _DASH else f'<td class="num">{html_escape(v)}</td>'
 
 
-def _row_html(r: dict, spark: dict, gmax: float, with_spark: bool) -> str:
+def _watch_btn(sym: str, watched: bool) -> str:
+    """The row's heart. Markdown HTML cannot run script, so the click is picked
+    up by the gap_watch component (`watch_bridge`)."""
+    s = html_escape(sym)
+    tip = f"{s} is on your watchlist" if watched else f"Add {s} to your watchlist"
+    return (f'<a class="wl{" on" if watched else ""}" data-sym="{s}" title="{tip}">'
+            f'{"♥" if watched else "♡"}</a>')
+
+
+def _row_html(r: dict, spark: dict, gmax: float, with_spark: bool,
+              watched: frozenset | set = frozenset()) -> str:
     sym = html_escape(r["symbol"])
     link = html_escape(r["link"])
     up = r["gap"] > 0
@@ -310,7 +325,8 @@ def _row_html(r: dict, spark: dict, gmax: float, with_spark: bool) -> str:
     return ('<tr class="row">'
             f'<td class="symcell"><a class="sym" href="{link}" target="_self" '
             f'data-chart="{html_escape(_chart_symbol(r["symbol"]))}" '
-            f'data-gap="{html_escape(_pct(r["gap"]))}">{sym}</a>{_chart_btn(r["symbol"])}</td>'
+            f'data-gap="{html_escape(_pct(r["gap"]))}">{sym}</a>{_chart_btn(r["symbol"])}'
+            f'{_watch_btn(r["symbol"], str(r["symbol"]).upper() in watched)}</td>'
             + (f'<td class="spark">{spark[r["symbol"]]}</td>' if with_spark else "")
             + f'<td class="gap">{gap}</td>'
             f'<td class="reason"{tip}>{reason}</td>'
@@ -373,7 +389,26 @@ def hover_bridge() -> None:
     components.html(hover_bridge_html(cfg, js), height=0)
 
 
-def table_html(m: CardModel, sparks: dict | None = None) -> str:
+_WATCH_COMPONENT = None
+
+
+def watch_bridge(m: CardModel) -> None:
+    """Listen for heart clicks in the gaps table and add the name."""
+    global _WATCH_COMPONENT
+    import streamlit.components.v1 as components
+    from desk_pages import home_layout as hl
+    path = Path(__file__).resolve().parent.parent / "components" / "gap_watch"
+    if not (path / "index.html").exists():
+        return
+    if _WATCH_COMPONENT is None:
+        _WATCH_COMPONENT = components.declare_component("tb_gap_watch", path=str(path))
+    _WATCH_COMPONENT(key="pog_watch", default=None, on_change=functools.partial(
+        hl.take_watch_requests, "pog_watch", {str(r["symbol"]) for r in m.up + m.down},
+        "Pre-Open Gaps"))
+
+
+def table_html(m: CardModel, sparks: dict | None = None,
+               watched: frozenset | set = frozenset()) -> str:
     """The whole gaps table as one HTML string: aligned header, tinted group
     divider rows (▲ up / ▼ down / ⓘ ex-date, the last only when non-empty) and
     compact rows. Every company-written string goes through `html_escape`;
@@ -393,7 +428,7 @@ def table_html(m: CardModel, sparks: dict | None = None) -> str:
                                      ("down", "▼", "Gapping down", m.down)):
         parts.append(f'<tr class="grp {kind}"><td colspan="{n}">{arrow} {label} · {len(rows)}</td></tr>')
         if rows:
-            parts += [_row_html(r, spark, gmax, n == len(_COLS)) for r in rows]
+            parts += [_row_html(r, spark, gmax, n == len(_COLS), watched) for r in rows]
         else:
             parts.append(f'<tr class="empty"><td colspan="{n}">None</td></tr>')
     if m.ex_date:
@@ -443,7 +478,9 @@ def render() -> None:
         st.caption(f":{colour}[{text}] · {m.subtitle}")
         import watch_rail as _wr
         st.markdown(table_css(), unsafe_allow_html=True)
-        st.markdown(table_html(m, _wr.read_sparks()), unsafe_allow_html=True)
+        from desk_pages import home_layout as _hl
+        st.markdown(table_html(m, _wr.read_sparks(), _hl.watched_symbols()), unsafe_allow_html=True)
         if m.up or m.down:
             hover_bridge()
+            watch_bridge(m)
         st.caption(f"{m.footer_counts}  \n{FOOTER} {evidence_chip('unmeasured', 'Attention list')}")

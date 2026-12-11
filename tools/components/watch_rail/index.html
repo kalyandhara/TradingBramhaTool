@@ -56,6 +56,12 @@
     color: var(--muted); font-size: 13px; line-height: 1;
   }
   .chartbtn:hover { color: var(--accent-link); }
+  .wlbtn {
+    border: none; background: none; cursor: pointer; padding: 0;
+    color: var(--muted); font-size: 15px; line-height: 1;
+  }
+  .wlbtn:hover, .wlbtn.on { color: var(--risk); }
+  .wlbtn.on { cursor: default; }
   input[type=checkbox] { margin: 0; cursor: pointer; }
   .empty { padding: 10px; color: var(--muted); }
   .row.cur { background: var(--surface-alt); box-shadow: inset 3px 0 0 var(--accent-link); }
@@ -75,7 +81,7 @@ function setHeight(h) { send("streamlit:setFrameHeight", {height: h}); }
 function setValue(v)  { send("streamlit:setComponentValue", {value: v, dataType: "json"}); }
 // One value carries both the ticks and the last page-jump request; the jump
 // has a counter so Python acts on a NEW request, not on every rerun.
-function report() { setValue({picked: [...picked], open: openReq}); }
+function report() { setValue({picked: [...picked], open: openReq, watch: watchReqs}); }
 
 const LWC_SRC = "https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js";
 const OPEN_MS = 250, CLOSE_MS = 200, FETCH_MS = 6000, ERR_TTL_MS = 60000;
@@ -85,7 +91,7 @@ const TOUCH = window.matchMedia("(hover: none)").matches;
 function cardW() { return Math.min(CARD_W, window.parent.innerWidth - 16); }
 
 const wrap = document.getElementById("wrap");
-let ARGS = {}, rowsSig = "", picked = new Set(), openReq = null, openN = 0;
+let ARGS = {}, rowsSig = "", picked = new Set(), openReq = null, openN = 0, watchReqs = [];
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 function fmtClose(v) {
@@ -98,7 +104,7 @@ function columns() {
   // checkbox · symbol/name · sparkline · price/day% · [extra…] · [♥] · chart
   const spk = (ARGS.rows || []).some(r => r.spark && r.spark.length > 1) ? "54px" : "26px";
   const lead = ARGS.no_check ? "0px " : "14px ";
-  const tail = (ARGS.show_heart ? "12px " : "") + "18px";
+  const tail = (ARGS.watch_btn ? "18px " : ARGS.show_heart ? "12px " : "") + "18px";
   if (!(ARGS.extra_cols || []).length)
     return lead + "minmax(0,1fr) " + spk + " 74px " + tail;
   // Scan tables: every column has a floor (the narrow panes) and a share of any
@@ -147,6 +153,14 @@ function badge(p) {
   return `<span class="badge" style="background:${p > 0 ? ARGS.good : ARGS.risk}">${p > 0 ? "▲" : "▼"}</span>`;
 }
 
+// One click adds the row to the watchlist. A watched row shows a filled heart
+// that does nothing: removing a name is the watchlist's own job.
+function watchBtn(r, i) {
+  const tip = r.watched ? `${esc(r.symbol)} is on your watchlist` : `Add ${esc(r.symbol)} to your watchlist`;
+  return `<button class="wlbtn${r.watched ? " on" : ""}" data-i="${i}" title="${tip}" aria-label="${tip}">` +
+         `${r.watched ? "♥" : "♡"}</button>`;
+}
+
 function renderRows() {
   const rows = ARGS.rows || [];
   const cols = columns();
@@ -155,7 +169,7 @@ function renderRows() {
              `<span class="num">${esc(ARGS.pct_label || "Close · Day")}</span>` +
              (ARGS.extra_cols || []).map(c =>
                `<span class="${c.fmt === "text" ? "txt" : "num"}">${esc(c.label)}</span>`).join("") +
-             (ARGS.show_heart ? `<span class="heart">♥</span>` : "") +
+             (ARGS.watch_btn ? `<span></span>` : ARGS.show_heart ? `<span class="heart">♥</span>` : "") +
              `<span></span></div>`;
   if (!rows.length) html += `<div class="empty">No names match.</div>`;
   rows.forEach((r, i) => {
@@ -180,7 +194,8 @@ function renderRows() {
         `<span class="${c.fmt === "text" ? "txt" : "num"}"` +
         (c.fmt === "text" ? ` title="${esc((r.extra || {})[c.key] || "")}"` : "") +
         `>${fmtCell(c, (r.extra || {})[c.key])}</span>`).join("") +
-      (ARGS.show_heart ? `<span class="heart">${r.watched ? "♥" : ""}</span>` : "") +
+      (ARGS.watch_btn ? watchBtn(r, i) :
+       ARGS.show_heart ? `<span class="heart">${r.watched ? "♥" : ""}</span>` : "") +
       `<button class="chartbtn" data-i="${i}" title="Open in the chart tool (new window)" aria-label="Open chart">&#x1F4C8;</button>` +
       `</div>`;
   });
@@ -192,6 +207,20 @@ wrap.addEventListener("change", (e) => {
   const r = (ARGS.rows || [])[Number(e.target.dataset.i)];
   if (!r) return;
   if (e.target.checked) picked.add(r.symbol); else picked.delete(r.symbol);
+  report();
+});
+
+wrap.addEventListener("click", (e) => {
+  const b = e.target.closest(".wlbtn");
+  const r = b && (ARGS.rows || [])[Number(b.dataset.i)];
+  if (!r || r.watched) return;
+  // Every click is kept, not just the last: Home redraws slowly, and a second
+  // click would otherwise replace one Python has not read yet. Timestamps, so a
+  // remounted frame never repeats a number Python has already handled.
+  const last = watchReqs.length ? watchReqs[watchReqs.length - 1].n : 0;
+  watchReqs.push({symbol: r.symbol, n: Math.max(Date.now(), last + 1)});
+  r.watched = true;                       // fill at once; the redraw confirms it
+  b.outerHTML = watchBtn(r, Number(b.dataset.i));
   report();
 });
 
@@ -478,7 +507,7 @@ window.addEventListener("message", (event) => {
   root.setProperty("--risk", ARGS.risk || "#dc2626");
   const sig = JSON.stringify([ARGS.rows, ARGS.show_heart, ARGS.extra_cols, ARGS.pct_label,
                               ARGS.current, ARGS.no_check, ARGS.link_mode,
-                              ARGS.pct_plain]);
+                              ARGS.pct_plain, ARGS.watch_btn]);
   if (sig !== rowsSig) {
     rowsSig = sig;
     // Keep only ticks whose rows are still shown, and tell Python whenever that

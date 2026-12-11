@@ -13,6 +13,7 @@ presses it.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import math
 from dataclasses import dataclass
@@ -210,23 +211,63 @@ def _go_to(page: str, symbol: str) -> None:
     st.session_state["last_analyzed"] = symbol   # triggers the auto-run
 
 
+def watched_symbols() -> set[str]:
+    """Names on the default watchlist, for the filled hearts."""
+    import portfolio_db as db
+    df = db.get_watchlist()
+    return set() if df is None or df.empty else {str(s).upper() for s in df["symbol"]}
+
+
+def take_watch_requests(key: str, shown: set[str], note: str) -> None:
+    """`on_change` callback of the table components (bind the arguments with
+    functools.partial: a component sends `args=` to the browser): add every name whose heart
+    was clicked ([{symbol, n}], n rising) since the last call, tagged with the
+    table it came from. A callback runs before the page redraws, so the name is
+    saved at once and the rail above already shows it.
+
+    A name already on the list is left alone: `add_watchlist_symbol` is INSERT
+    OR REPLACE, so re-adding would reset its date and overwrite its note."""
+    reqs = (st.session_state.get(key) or {}).get("watch") or []
+    done = st.session_state.get(f"_{key}_watch_n", 0)
+    fresh = [r for r in reqs if isinstance(r, dict) and r.get("symbol") in shown
+             and isinstance(r.get("n"), (int, float)) and r["n"] > done]
+    if not fresh:
+        return
+    import portfolio_db as db
+    st.session_state[f"_{key}_watch_n"] = max(r["n"] for r in fresh)
+    watched, added = watched_symbols(), []
+    for sym in dict.fromkeys(r["symbol"] for r in fresh):
+        if sym.upper() not in watched:
+            db.add_watchlist_symbol(sym, note)
+            added.append(sym)
+    if added:
+        st.toast(f"♥ {', '.join(added)} → Watchlist")
+
+
 def scan_table(df, extra_cols: list[dict], *, key: str, close_col: str,
                pct_col: str, pct_label: str = "Close · Day",
-               no_check: bool = False, pct_plain: bool = False) -> list[str] | None:
+               no_check: bool = False, pct_plain: bool = False,
+               watch_note: str = "Home table") -> list[str] | None:
     """A scan's hits in the watch_rail component: the rail's rows and hover
     chart, plus the scan's own columns. Returns the ticked symbols, or None
     when the component is unavailable so the caller draws its plain table.
 
     `no_check` drops the ticks, for tables with nothing to do with a selection;
-    `pct_plain` draws the % uncoloured, for a distance rather than a move."""
+    `pct_plain` draws the % uncoloured, for a distance rather than a move.
+    Every row has a heart that adds the name to the watchlist; `watch_note`
+    records which table it was added from."""
     comp = _rail_component()
     if comp is None:
         return None
     rows = wr.scan_rows(df, extra_cols, close_col=close_col, pct_col=pct_col,
                         names=_company_names(), sparks=wr.read_sparks())
+    watched = watched_symbols()
+    for r in rows:
+        r["watched"] = r["symbol"].upper() in watched
+    shown = {r["symbol"] for r in rows}
     t = rs.TOKENS
     value = comp(
-        rows=rows, show_heart=False, extra_cols=extra_cols, pct_label=pct_label,
+        rows=rows, show_heart=False, watch_btn=True, extra_cols=extra_cols, pct_label=pct_label,
         no_check=no_check, pct_plain=pct_plain,
         good=rs.tone_colors("good")[0], risk=rs.tone_colors("risk")[0],
         theme={"surface": t["surface"], "surface_alt": t["surface_alt"],
@@ -237,8 +278,8 @@ def scan_table(df, extra_cols: list[dict], *, key: str, close_col: str,
         chart_api="http://localhost:5001/api/ohlcv",
         analyze_base=uit.DASHBOARD_BASE + "/?nav=analyze&symbol=",
         height=min(520, 28 + 45 * max(len(rows), 1)),
-        key=key, default={"picked": [], "open": None})
-    shown = {r["symbol"] for r in rows}
+        key=key, default={"picked": [], "open": None},
+        on_change=functools.partial(take_watch_requests, key, shown, watch_note))
     value = value or {}
     req = value.get("open")
     if (isinstance(req, dict) and req.get("symbol") in shown
