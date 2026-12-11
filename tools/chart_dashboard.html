@@ -24,7 +24,8 @@
     });
   }
 </script>
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<!-- TradingView Lightweight Charts 4.1.3 (Apache-2.0), kept here so charts need no third-party site. -->
+<script src="/lightweight_charts.js"></script>
 <!-- Plain-words catalogue for the indicator panel (B-149): short / desc / level /
      goals / added / concept per INDICATOR_DEFS key. DRAFT until the owner reviews. -->
 <script src="/indicator_catalogue.js"></script>
@@ -1029,6 +1030,7 @@ a.ib-act { display: inline-flex; align-items: center; text-decoration: none; }
 .loading-msg {
   position: absolute; inset: 0; display: flex; align-items: center;
   justify-content: center; color: var(--text-load); font-size: 13px; pointer-events: none;
+  z-index: 5;   /* above the chart canvases, which otherwise hide the message */
 }
 
 /* ── Elliott Wave info overlay ────────────────────────────────────────────── */
@@ -12533,7 +12535,8 @@ async function loadData(idx) {
       ok = true;
       if (p.tour) openTour(p);     // B-186: re-tour the new symbol/timeframe, never show the old one
     } else if (loader) {
-      loader.textContent = `⚠ ${p.symbol} — no data`;
+      const feed = { yfinance: 'Yahoo Finance', hyperliquid: 'Hyperliquid' }[data.source] || data.source;
+      loader.textContent = `⚠ ${p.symbol} — no data${feed ? ` from ${feed}. Check the symbol and your internet connection.` : ''}`;
       loader.style.display = 'flex';
     }
   } catch(e) {

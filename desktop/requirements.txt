@@ -1,0 +1,17 @@
+# The Windows chart app only. Build environment: C:\Users\Owner\bramha-charts-build
+flask==3.1.3
+flask-sock==0.7.0
+websockets
+markdown-it-py
+pandas==3.0.2
+numpy==2.4.4
+requests==2.33.1
+yfinance==1.6.0
+ta==0.11.0
+openpyxl==3.1.5
+ephem==4.2.1
+pytz
+pywebview==6.2.1
+pyinstaller==6.22.3
+pytest==9.1.1
+pillow                  # icon conversion at build time
