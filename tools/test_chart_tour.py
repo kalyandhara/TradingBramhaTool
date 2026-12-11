@@ -620,3 +620,16 @@ def test_sweep_card_sees_full_history_others_the_window(monkeypatch):
     ct.build_tour(_base(600), market_df=None, sector_df=None, sector_label=None,
                   base_rates=None, today=TODAY)
     assert seen == {"liquidity_sweep_bull": 600, "gap_up": ct.DETECTOR_WINDOW}
+
+
+def test_retested_badges_read_their_own_basis_date_and_note():
+    import tour_base_rates as br
+    rates = {"asOf": "2026-10-26", "detectors": dict(br.RETESTS)}
+    day = pd.Timestamp("2026-12-11")                  # the file is stale here, the re-tests are not
+    g, a, s = (ct.badge_for(k, rates, day, tone=t) for k, t in
+               (("gap_up", "up"), ("abcd", "up"), ("squeeze", "neutral")))
+    assert g["text"].startswith("Edge · +1.2% vs NIFTY @20d") and "weak" in g["text"]
+    assert a["label"] == "ORDINARY" and "+0.5% vs NIFTY @20d" in a["text"]
+    assert s["label"] == "INVERTED" and "0.8 pts smaller than a normal day" in s["text"]
+    assert g["vs_market"] and not s["vs_market"]
+    assert not any(b["stale"] for b in (g, a, s)) and g["asOf"] == "2026-11-30"

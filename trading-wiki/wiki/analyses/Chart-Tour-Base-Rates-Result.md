@@ -131,7 +131,18 @@ hundredths, and the figures above are from the re-run.
 - **Refresh:** re-run `tour_base_rates.py`, then `--merge-confirm`, monthly. A
   badge goes amber once its file is more than 45 days old.
 
-## Outcome (fill in later)
+## Outcome
+
+**Re-tested 2026-11-30; three badges changed 2026-12-11.** The tables above stay as first measured.
+
+| Card | Was | Now | Source |
+|---|---|---|---|
+| Unfilled gap up | EDGE +2.89% | EDGE, weak: +1.19% vs NIFTY (Holm p 0.037) | [[analyses/B-186b-Market-Adjusted-Gap-ABCD-Result]] |
+| Bullish AB=CD | EDGE +1.18% | ORDINARY: +0.47% vs NIFTY (p 0.097) | [[analyses/B-186b-Market-Adjusted-Gap-ABCD-Result]] |
+| Squeeze | ORDINARY | INVERTED: moves 0.84 pts smaller (Holm p 1.6e-4) | [[analyses/B-186c-Third-Panel-Squeeze-GapDown-Result]] |
+
+The new rows live in `tour_base_rates.RETESTS`, so a monthly refresh keeps them. The other
+cards, including the ATR expansion and 55-day breakdown readings, have not had the stricter test.
 
 ## Related Pages
 

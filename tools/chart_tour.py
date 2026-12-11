@@ -769,7 +769,7 @@ def badge_for(key: str, base_rates: dict | None, today, tone: str = "up") -> dic
     is stale, and the strict study link for the desk's own detectors."""
     study = _study(STUDY_LINKS.get(key))
     blank = {"label": "NOT_MEASURED", "text": LABEL_TEXT["NOT_MEASURED"], "stale": False,
-             "asOf": None, "study": study, "unconfirmed": False}
+             "asOf": None, "study": study, "unconfirmed": False, "vs_market": False}
     # The file is read from disk: any field may be missing or malformed, and a
     # bad row must read "Not measured", never crash the tour or render as blank.
     rates = base_rates if isinstance(base_rates, dict) else {}
@@ -778,7 +778,8 @@ def badge_for(key: str, base_rates: dict | None, today, tone: str = "up") -> dic
     if not isinstance(row, dict):
         return blank
     try:
-        as_of = pd.Timestamp(rates.get("asOf"))
+        # A re-tested card carries its own date (tour_base_rates.RETESTS).
+        as_of = pd.Timestamp(row.get("asOf") or rates.get("asOf"))
         if pd.isna(as_of):
             return blank
     except (TypeError, ValueError):
@@ -788,6 +789,7 @@ def badge_for(key: str, base_rates: dict | None, today, tone: str = "up") -> dic
         return blank
     stale = (pd.Timestamp(today).normalize() - as_of.normalize()).days > STALE_DAYS
     head = LABEL_TEXT[label]
+    vs_market = row.get("basis") == "NIFTY"
     stats = [row.get(k) for k in ("mean20", "n_events", "n_symbols", "p20")]
     if any(not isinstance(v, (int, float)) or isinstance(v, bool) for v in stats):
         text = head
@@ -802,7 +804,7 @@ def badge_for(key: str, base_rates: dict | None, today, tone: str = "up") -> dic
             what = (f"moves {abs(mean20) * 100:.1f} pts {'larger' if mean20 >= 0 else 'smaller'} "
                     f"than a normal day @20d")
         else:
-            what = f"{_pct(-mean20 if tone == 'down' else mean20)} vs a normal day @20d"
+            what = f"{_pct(-mean20 if tone == 'down' else mean20)} vs {'NIFTY' if vs_market else 'a normal day'} @20d"
         text = (f"{head} · {what} · {int(n_ev)} events / {int(n_sym)} names · "
                 f"{_p_txt(p20)} · as of {as_of:%Y-%m}")
     # Pre-registered: an EDGE / INVERTED is not trusted until a fresh panel
@@ -810,8 +812,10 @@ def badge_for(key: str, base_rates: dict | None, today, tone: str = "up") -> dic
     unconfirmed = label in ("EDGE", "INVERTED") and row.get("confirmed") is False
     if unconfirmed:
         text += " · not confirmed on a fresh panel"
+    if isinstance(row.get("note"), str) and row["note"]:
+        text += f" · {row['note']}"
     return {"label": label, "text": text, "stale": bool(stale), "asOf": as_of.date().isoformat(),
-            "study": study, "unconfirmed": unconfirmed}
+            "study": study, "unconfirmed": unconfirmed, "vs_market": vs_market}
 
 
 def build_tour(df: pd.DataFrame, *, market_df: pd.DataFrame | None, sector_df: pd.DataFrame | None,

@@ -47,6 +47,28 @@ WARMUP = REFRACTORY + 15
 MIN_SYMBOLS, MIN_EVENTS = 30, 100
 ALPHA = 0.05
 
+#: Later pre-registered re-tests that replace a card's row from this script. Kept
+#: here, not only in the JSON, so the monthly refresh cannot bring the older
+#: reading back. Figures are from the result pages; p20 is the deciding test's p.
+#: `basis: "NIFTY"` = excess over the index, date-clustered (not the stock's own day).
+RETESTS = {
+    "gap_up": {
+        "label": "EDGE", "n_events": 1950, "n_symbols": 252, "mean20": 0.0119,
+        "p20": 0.0186, "p20_holm": 0.0371, "confirmed": None, "basis": "NIFTY",
+        "asOf": "2026-11-30", "note": "weak, stricter test not repeated on a fresh panel",
+        "source": "analyses/B-186b-Market-Adjusted-Gap-ABCD-Result"},
+    "abcd": {
+        "label": "ORDINARY", "n_events": 2230, "n_symbols": 257, "mean20": 0.0047,
+        "p20": 0.0974, "p20_holm": 0.0974, "confirmed": None, "basis": "NIFTY",
+        "asOf": "2026-11-30",
+        "source": "analyses/B-186b-Market-Adjusted-Gap-ABCD-Result"},
+    "squeeze": {
+        "label": "INVERTED", "n_events": 1102, "n_symbols": 188, "mean20": -0.0084,
+        "p20": 8.2e-5, "p20_holm": 1.6e-4, "thirds": [-1, -1, -1], "confirmed": True,
+        "asOf": "2026-11-30", "note": "seen on 2 of 3 panels",
+        "source": "analyses/B-186c-Third-Panel-Squeeze-GapDown-Result"},
+}
+
 
 # --------------------------------------------------------------------------- #
 # Events, point in time
@@ -285,6 +307,15 @@ def merge_confirmation(main: dict, confirm: dict) -> dict:
     return out
 
 
+def apply_retests(payload: dict) -> dict:
+    """Replace each re-tested card's row whole: a row must never mix figures from
+    two methods (the re-test pages do not report 5/60-day means)."""
+    out = dict(payload)
+    out["detectors"] = {**(payload.get("detectors") or {}),
+                        **{k: dict(v) for k, v in RETESTS.items()}}
+    return out
+
+
 def write_atomic(path: Path, payload: dict) -> None:
     """Write via a temp file and os.replace, so the tour never reads half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -306,10 +337,11 @@ def main(argv: list[str] | None = None) -> dict:
     if a.merge_confirm:
         merged = merge_confirmation(json.loads(Path(a.out).read_text(encoding="utf-8")),
                                     json.loads(Path(a.merge_confirm).read_text(encoding="utf-8")))
+        merged = apply_retests(merged)
         write_atomic(Path(a.out), merged)
         for k, r in merged["detectors"].items():
             if r["confirmed"] is not None:
-                print(f"{k:22s} {r['label']:9s} confirmed={r['confirmed']} (fresh panel: {r['confirm_label']})")
+                print(f"{k:22s} {r['label']:9s} confirmed={r['confirmed']} (fresh panel: {r.get('confirm_label')})")
         return merged
     import nse_universe as nu
     syms = panel_symbols(nu.symbols("nifty500"), a.offset, a.symbols)
@@ -331,6 +363,9 @@ def main(argv: list[str] | None = None) -> dict:
                "horizons": list(HORIZONS), "decides": 20,
                "rules": "docs/superpowers/specs/2026-10-26-chart-tour-design.md section 3",
                "detectors": labelled}
+    # The fresh panel (offset > 0) keeps its own readings; it is merged later.
+    if a.offset == 0:
+        payload = apply_retests(payload)
     write_atomic(Path(a.out), payload)
     for k, r in labelled.items():
         m = r.get("mean20")

@@ -1,6 +1,10 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-12-11] fix | Chart tour badges follow the B-186b/c re-tests
+- AB=CD now ORDINARY, gap up a weak EDGE (+1.19% vs NIFTY), squeeze INVERTED (smaller moves). See [[analyses/Chart-Tour-Base-Rates-Result]] (Outcome).
+- B-186b and B-186c marked DONE in [[analyses/Open-Backlog]]; both finished 2026-11-30 but still read FILED.
+
 ## [2026-12-11] analysis | ADX + DI cross + EMA 50 tested: no edge either way
 - Rules fixed first in [[analyses/ADX-DI-EMA50-Cross-Pre-Registration]]; result in [[analyses/ADX-DI-EMA50-Cross-Result]]; [[concepts/ADX]] updated.
 - Bull −0.14 points at 20 days against the average stock (6,755 events, p 0.60); bear −0.53 (5,218 events, Holm p 0.15). Not added as a scanner.

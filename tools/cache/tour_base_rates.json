@@ -86,23 +86,17 @@
    "confirmed": null
   },
   "gap_up": {
-   "n_events": 1880,
-   "n_symbols": 252,
-   "mean5": 0.014373457451165104,
-   "mean20": 0.02889458764296767,
-   "mean60": 0.038260315101867996,
-   "p20": 1.2385760862806186e-14,
-   "thirds": [
-    1,
-    1,
-    1
-   ],
-   "p20_holm": 2.477152172561237e-13,
    "label": "EDGE",
-   "confirm_label": "EDGE",
-   "confirm_mean20": 0.024957164085609423,
-   "confirm_p20_holm": 4.910324368060602e-09,
-   "confirmed": true
+   "n_events": 1950,
+   "n_symbols": 252,
+   "mean20": 0.0119,
+   "p20": 0.0186,
+   "p20_holm": 0.0371,
+   "confirmed": null,
+   "basis": "NIFTY",
+   "asOf": "2026-11-30",
+   "note": "weak, stricter test not repeated on a fresh panel",
+   "source": "analyses/B-186b-Market-Adjusted-Gap-ABCD-Result"
   },
   "gap_down": {
    "n_events": 1203,
@@ -162,23 +156,21 @@
    "confirmed": true
   },
   "squeeze": {
-   "n_events": 1559,
-   "n_symbols": 258,
-   "mean5": -0.003983469613142634,
-   "mean20": -0.004299463654015555,
-   "mean60": -0.009076901224283613,
-   "p20": 0.011277825398062309,
+   "label": "INVERTED",
+   "n_events": 1102,
+   "n_symbols": 188,
+   "mean20": -0.0084,
+   "p20": 8.2e-05,
+   "p20_holm": 0.00016,
    "thirds": [
-    1,
+    -1,
     -1,
     -1
    ],
-   "p20_holm": 0.16916738097093464,
-   "label": "ORDINARY",
-   "confirm_label": "INVERTED",
-   "confirm_mean20": -0.007839669523623046,
-   "confirm_p20_holm": 0.0008147088301218331,
-   "confirmed": null
+   "confirmed": true,
+   "asOf": "2026-11-30",
+   "note": "seen on 2 of 3 panels",
+   "source": "analyses/B-186c-Third-Panel-Squeeze-GapDown-Result"
   },
   "bearish_div": {
    "n_events": 1259,
@@ -353,23 +345,16 @@
    "confirmed": null
   },
   "abcd": {
-   "n_events": 1959,
-   "n_symbols": 255,
-   "mean5": 0.008504017073497551,
-   "mean20": 0.011843198700081159,
-   "mean60": 0.014801071272194788,
-   "p20": 0.0010366798502750765,
-   "thirds": [
-    1,
-    1,
-    1
-   ],
-   "p20_holm": 0.016586877604401223,
-   "label": "EDGE",
-   "confirm_label": "EDGE",
-   "confirm_mean20": 0.01668704893804101,
-   "confirm_p20_holm": 0.01092851872987269,
-   "confirmed": true
+   "label": "ORDINARY",
+   "n_events": 2230,
+   "n_symbols": 257,
+   "mean20": 0.0047,
+   "p20": 0.0974,
+   "p20_holm": 0.0974,
+   "confirmed": null,
+   "basis": "NIFTY",
+   "asOf": "2026-11-30",
+   "source": "analyses/B-186b-Market-Adjusted-Gap-ABCD-Result"
   },
   "adx_up_state": {
    "n_events": 2554,
