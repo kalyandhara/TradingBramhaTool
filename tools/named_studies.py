@@ -361,6 +361,14 @@ STUDIES: tuple[dict, ...] = (
         "source": "concepts/ADX",
     },
     {
+        "item": "ADX-EMA50", "tool": "adx_di_ema50_study.py", "date": "2026-12-11",
+        "subjects": ("ADX > 20 rising + DI cross + EMA 50",),
+        "verdict": "NULL",
+        "headline": ("bull -0.14 points @20d (p 0.60), bear -0.53 (Holm p 0.15); "
+                     "no edge either way, second panel agrees"),
+        "source": "analyses/ADX-DI-EMA50-Cross-Result",
+    },
+    {
         "item": "FVG-fill", "tool": "fvg_fill_study.py", "date": "2026-07-22",
         "subjects": ("fvg",),
         "verdict": "NULL",
