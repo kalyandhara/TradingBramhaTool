@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -55,7 +56,7 @@ import pytz
 log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-DB_PATH = HERE / "reversal_calendar.db"
+DB_PATH = Path(os.environ.get("TB_REVERSAL_DB") or HERE / "reversal_calendar.db")
 IST = pytz.timezone("Asia/Kolkata")
 
 # ── Category tagging — used by the chart indicator to color-code markers ──────
@@ -126,9 +127,9 @@ def _insert_event(con: sqlite3.Connection, *, event_date: date,
 
 
 def build_calendar(years: list[int], *, refresh_yoga: bool = False,
-                   db_path: Path = DB_PATH) -> dict:
-    """Populate the DB for the given years. Returns per-source counts."""
-    import yoga_dates as yd
+                   with_yoga: bool = True, db_path: Path = DB_PATH) -> dict:
+    """Populate the DB for the given years. Returns per-source counts. Yogas are
+    scraped from drikpanchang.com; `with_yoga=False` computes moon phases only."""
     import lunar_phases as lp
 
     con = connect(db_path)
@@ -137,8 +138,10 @@ def build_calendar(years: list[int], *, refresh_yoga: bool = False,
 
     try:
         for yr in years:
-            log.info("Ingesting yogas for %d ...", yr)
-            for key, (_kind, _url, display) in yd.YOGA_SOURCES.items():
+            if with_yoga:
+                import yoga_dates as yd
+                log.info("Ingesting yogas for %d ...", yr)
+            for key, (_kind, _url, display) in (yd.YOGA_SOURCES.items() if with_yoga else ()):
                 try:
                     occs = yd.get_yoga_occurrences(key, yr, refresh=refresh_yoga)
                 except Exception as e:

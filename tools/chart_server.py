@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import queue
 import re
 import sys
@@ -22,6 +23,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_sock import Sock
@@ -57,6 +59,25 @@ sock = Sock(app)
 # the desk's own origins, and only /api/ohlcv: nothing else on this server is
 # meant to be read by another page.
 ALLOWED_ORIGINS = frozenset({"http://localhost:8501", "http://localhost:8502"})
+
+
+def _desktop() -> bool:
+    """Running inside the Windows app (desktop/app.py)."""
+    return os.environ.get("BRAMHA_DESKTOP") == "1"
+
+
+@app.before_request
+def _desktop_only_local():
+    """In the app, answer only its own window: a website open in the person's
+    browser must not read this server, by address, rebinding or websocket."""
+    if not _desktop():
+        return
+    me = urlsplit(f"http://{request.host}")
+    origin = request.headers.get("Origin")
+    them = urlsplit(origin) if origin else me
+    if (me.hostname not in ("127.0.0.1", "localhost")
+            or (them.scheme, them.netloc) != ("http", me.netloc)):
+        abort(403)
 
 
 @app.after_request
@@ -392,6 +413,8 @@ def pwa_manifest():
 
 @app.route("/sw.js")
 def pwa_service_worker():
+    if _desktop():              # a cached shell would outlive an app update
+        abort(404)
     # Served from the root scope so it can control the whole app. No-cache so a
     # new SW is picked up on the next visit rather than being pinned by the browser.
     resp = send_from_directory(HERE, "sw.js", mimetype="application/javascript")
