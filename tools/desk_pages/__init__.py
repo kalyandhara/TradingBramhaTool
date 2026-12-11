@@ -73,6 +73,7 @@ PAGES: dict[str, str] = {
     "Sector wise Navigation": "sector_lobby",
     "Glossary": "glossary",
     "Recommendation Audit": "rec_audit_page",
+    "Watchlist History": "watchlist_history_page",
     "Market Health": "market_health_page",
     "Earnings Calendar": "earnings_calendar_page",
 }

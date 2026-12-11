@@ -1,12 +1,12 @@
 ---
 title: "Wiki Index"
-updated: 2026-12-10
-pages: 366
+updated: 2026-12-11
+pages: 368
 sources_ingested: 125
 ---
 
 # Trading Wiki — Index
-_Last updated: 2026-12-10 | Pages: 366 | Sources ingested: 125_
+_Last updated: 2026-12-11 | Pages: 368 | Sources ingested: 125_
 <!-- Counting convention, stated because these two counters silently drifted to
      TWO DIFFERENT wrong numbers before 2026-08-07 (see B-27 in
      analyses/Open-Backlog.md): "Pages" = every .md under wiki/ EXCLUDING the
