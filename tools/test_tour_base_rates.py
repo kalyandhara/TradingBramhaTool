@@ -9,6 +9,8 @@ What has to hold for a badge to be honest:
   * a planted effect comes out EDGE, a null panel ORDINARY, a thin one TOO_FEW,
     and a bearish card that works is EDGE, not INVERTED.
 """
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -150,6 +152,36 @@ def test_merge_confirmation_marks_only_edge_and_inverted():
     assert d["a"]["confirmed"] is True and d["b"]["confirmed"] is False and d["c"]["confirmed"] is True
     assert d["d"]["confirmed"] is None                 # an ORDINARY needs no confirmation
     assert d["b"]["confirm_label"] == "ORDINARY" and out["confirm_panel"] == "nifty500[300:500]"
+
+
+# ── B-186b/c: a monthly refresh must not bring the older readings back ──
+
+def test_retests_replace_the_older_rows():
+    old = {"asOf": "2027-01-05", "detectors": {
+        "gap_up": {"label": "EDGE", "mean20": 0.0289, "confirmed": True},
+        "abcd": {"label": "EDGE", "mean20": 0.0118, "mean60": 0.0148, "confirmed": True},
+        "squeeze": {"label": "ORDINARY"}, "breakout55": {"label": "ORDINARY"}}}
+    d = br.apply_retests(old)["detectors"]
+    assert (d["gap_up"]["label"], d["gap_up"]["mean20"]) == ("EDGE", 0.0119)
+    assert d["abcd"]["label"] == "ORDINARY" and "mean60" not in d["abcd"]
+    assert d["squeeze"]["label"] == "INVERTED" and d["breakout55"] == {"label": "ORDINARY"}
+    assert old["detectors"]["abcd"]["label"] == "EDGE"          # input untouched
+
+
+def test_merge_confirm_run_keeps_the_retests(tmp_path):
+    import json
+    main, conf = tmp_path / "m.json", tmp_path / "c.json"
+    rows = {"abcd": {"label": "EDGE", "mean20": 0.01}, "breakout55": {"label": "ORDINARY"}}
+    for p in (main, conf):
+        p.write_text(json.dumps({"asOf": "2027-01-05", "detectors": rows}), encoding="utf-8")
+    br.main(["--out", str(main), "--merge-confirm", str(conf)])
+    assert json.loads(main.read_text(encoding="utf-8"))["detectors"]["abcd"]["label"] == "ORDINARY"
+
+
+def test_published_file_carries_the_retests():
+    import json
+    d = json.loads((Path(br.__file__).parent / "cache" / "tour_base_rates.json").read_text(encoding="utf-8"))
+    assert all(d["detectors"][k] == v for k, v in br.RETESTS.items())
 
 
 # ── final review I-1: the first evaluated bar is not a burst of fake events ──
