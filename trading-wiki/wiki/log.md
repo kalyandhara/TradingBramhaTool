@@ -1,6 +1,10 @@
 # Wiki Log
 <!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
 
+## [2026-12-11] analysis | ADX + DI cross + EMA 50 tested: no edge either way
+- Rules fixed first in [[analyses/ADX-DI-EMA50-Cross-Pre-Registration]]; result in [[analyses/ADX-DI-EMA50-Cross-Result]]; [[concepts/ADX]] updated.
+- Bull −0.14 points at 20 days against the average stock (6,755 events, p 0.60); bear −0.53 (5,218 events, Holm p 0.15). Not added as a scanner.
+
 ## [2026-12-10] fix | Recommendation audit: bearish signals judged by direction
 - Scanner hits carry a side; a fall after a bearish signal now counts as right. Four bearish "weight down" proposals reversed to "up".
 - Proposals must now clear t = 2 against the equal-weight NIFTY 500 too: scanner proposals go from nine to none.

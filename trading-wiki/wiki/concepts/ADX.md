@@ -106,6 +106,13 @@ two-sample p). This confirms the "confirmation, not signal" stance with numbers:
     member. Live check (weak tape, Nifty −2.7%): UP-confirm fired on 1/20 names
     (DIVISLAB), downside on 10/20 — appropriately rare vs broad.
 
+### The popular "ADX > 20 rising + DI cross + EMA 50" setup (2026-12-11)
+
+**No edge, long or short.** Pre-registered, 492 NSE stocks over 2020-26 plus 326 over
+2006-20: the bullish setup trailed the average stock by 0.14 and 0.17 points at 20 days
+(p 0.60 and 0.61). EMA 50 removes under 5% of events, so it adds almost nothing.
+Details: [[analyses/ADX-DI-EMA50-Cross-Result]].
+
 ## Common Mistakes
 - Confusing ADX with a directional signal — it is strength-only; always pair with DI or price structure for direction.
 - Using ADX on a single low-volume stock without checking liquidity — the math can break down on thin tickers.
