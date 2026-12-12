@@ -12293,23 +12293,35 @@ function renderReversalInfo(pane, eventsByDate) {
 // FIRST print get ref = null and each caller decides (RS borrows the first close
 // for drawing; Mansfield RS stays null rather than invent a ratio).
 const BENCH_TTL_MS = 5 * 60 * 1000;
+// Cache only daily-or-longer: intraday RS needs a fresh benchmark tail on every live refresh.
+const BENCH_CACHE_TFS = new Set(['1d', '1w']);
 const _benchCache = new Map();   // `${ref}|${tf}|${n}` -> {t, p: Promise<refBars[]>}
 function benchRefSymbol(sym) {
   return (sym.endsWith('.NS') || sym.endsWith('.BO')) ? '^NSEI' : 'BTC';
 }
+function _fetchBenchBars(ref, tf, n) {
+  return fetch(`${SERVER}/api/ohlcv?symbol=${encodeURIComponent(ref)}&timeframe=${tf}&bars=${n}`)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => d.bars || []);
+}
 async function fetchBenchmarkAligned(pane, bars) {
   const ref = benchRefSymbol(pane.symbol);
   const n = TF_BARS[pane.tf] || 300;
-  const key = `${ref}|${pane.tf}|${n}`;
-  const hit = _benchCache.get(key);
-  if (!hit || Date.now() - hit.t > BENCH_TTL_MS) {
-    const p = fetch(`${SERVER}/api/ohlcv?symbol=${encodeURIComponent(ref)}&timeframe=${pane.tf}&bars=${n}`)
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(d => d.bars || []);
-    p.catch(() => _benchCache.delete(key));
-    _benchCache.set(key, {t: Date.now(), p});
+  let refBars;
+  if (!BENCH_CACHE_TFS.has(pane.tf)) {
+    refBars = await _fetchBenchBars(ref, pane.tf, n);
+  } else {
+    const key = `${ref}|${pane.tf}|${n}`;
+    const hit = _benchCache.get(key);
+    if (!hit || Date.now() - hit.t > BENCH_TTL_MS) {
+      const p = _fetchBenchBars(ref, pane.tf, n);
+      // Evict only if the entry is still this promise; never keep a failure or an empty reply.
+      const evict = () => { if (_benchCache.get(key)?.p === p) _benchCache.delete(key); };
+      p.then(b => { if (!b.length) evict(); }, evict);
+      _benchCache.set(key, {t: Date.now(), p});
+    }
+    refBars = await _benchCache.get(key).p;
   }
-  const refBars = await _benchCache.get(key).p;
   const refMap = new Map(refBars.map(b => [b.time, b.close]));
   // Build on the FULL main-bar grid — one point per main bar, never a subset.
   //
