@@ -122,6 +122,7 @@ A returning price that **closes through the opposite boundary** invalidates the 
 - [[concepts/Trend-Lines]] — same ingest-and-adopt lineage; both scripts contribute an anti-fakeout condition (body-close break there, open-above-zone here).
 
 ## Examples in This Wiki
+- **HTF FVG + LTF MSS (2026-12-11, NEGATIVE):** a 1h structure shift inside a daily gap does worse than a gap tap with no shift (-0.48pp @5 sessions, p 9e-6, 171 names) and loses money net. See [[analyses/HTF-FVG-LTF-MSS-Result]].
 - **Python port (2026-07-03)**: `detect_fvg_pullback()` in `tools/scanner_templates.py`, wired into the Early Reversal Detector validation layer and the High-Growth Screener Validations column.
 - Chart rendering: `tools/fvg.js` + `drawFVG()` in `tools/chart_dashboard.html`.
 - **Screenable since 2026-08-09**: [`scan_fvg_pullback`](tools/scanner_templates.py:2660) — registered **"FVG Pullback"** (category Entry, Entry Trigger family). Until then `detect_fvg_pullback` existed only as one boolean inside the Early Reversal layer (`checks["FVG"]`), so a gap setup could be *confirmed* on a name you were already looking at but never *found* — the recurring orphaned-detector pattern. The wrapper emits entry/stop/target with the stop referenced to the gap the signal fired from, which required `detect_fvg_pullback` to stop discarding that zone on the signal (additive keys `buy_signal_zone` / `sell_signal_zone`; the existing consumer reads only `*_bars_ago`). Fired on 8/12 large-caps over 2y. **Unmeasured** — no harness run.
