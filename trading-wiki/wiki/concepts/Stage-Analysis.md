@@ -3,7 +3,7 @@ title: "Stage Analysis"
 category: concept
 tags: [stage-analysis, trend, minervini, sepa, market-cycle, stage2]
 created: 2026-06-15
-updated: 2026-06-19
+updated: 2026-12-11
 sources: 3
 related:
   - strategies/Minervini-SEPA.md
@@ -80,6 +80,18 @@ All 8 criteria must be met to confirm a Stage 2 uptrend:
 | 4. Declining | Sloping down, price below |
 
 Key addition: in Stages 1 and 3 (direction undetermined), trade the range edges with [[strategies/False-Break-Buildup-Trading]] (false breaks, buildup breakouts) rather than waiting for stage confirmation — and the same cycle repeats fractally at lower timeframes (a daily distribution stage can look like a head-and-shoulders top on the 4H chart).
+
+## On the Desk (2026-12-11)
+
+- **Chart Tool, 1W only:** "Stage Analysis (Weinstein, 30-wk)" draws Weinstein's weekly
+  stages from a 30-week SMA, its 4-week slope (±0.75% = flat) and the previous stage. A
+  change confirms after 2 completed weeks. Stage 1/3 boxes, a "Stage 2 · volume
+  breakout" label (box break on ≥1.5× 10-wk volume) and Mansfield RS vs NIFTY are drawn
+  with it. Module: `tools/stage_analysis.js` (bead Trading_Bramha-90g).
+- **Unmeasured.** This is context, not a signal. The breakout label's test is bead
+  Trading_Bramha-4mh, to be pre-registered before it is used.
+- The daily Minervini template (`scan_stage2_uptrend`) is a different, daily definition.
+  B-35 found it shares its hits with Momentum Continuation.
 
 ## Related Concepts
 

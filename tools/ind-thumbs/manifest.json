@@ -281,6 +281,11 @@
    "chart": "RELIANCE.NS · 1d · 6M",
    "bytes": 8402
   },
+  "stage": {
+   "file": null,
+   "chart": "RELIANCE.NS · 1w",
+   "reason": "weekly-only overlay; no preview generated"
+  },
   "stai": {
    "file": "stai.bbe2adb2e5.webp",
    "chart": "RELIANCE.NS · 1d · 6M",
