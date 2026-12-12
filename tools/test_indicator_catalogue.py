@@ -40,7 +40,8 @@ def test_every_def_has_an_entry_and_no_orphans():
     # 61 -> 62 on 2026-10-28 (B-188 added Event Markers).
     # 62 -> 68: Failed Breakdown (B-203, 2026-11-03) and the cycles overlays
     # fld20/fld40/fld80, swingbox, cyclewin (2026-11-21).
-    assert len(KEYS) == len(set(KEYS)) == 68
+    # 68 -> 69 on 2026-12-11 (bead 90g added weekly Stage Analysis).
+    assert len(KEYS) == len(set(KEYS)) == 69
     assert set(KEYS) == set(INFO), (
         f"missing: {sorted(set(KEYS) - set(INFO))}, orphan: {sorted(set(INFO) - set(KEYS))}")
 

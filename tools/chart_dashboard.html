@@ -47,6 +47,8 @@
 <script src="/tpo.js"></script>
 <!-- Fair Value Gap detection plug-in — pure computation module, see fvg.js -->
 <script src="/fvg.js"></script>
+<!-- Weekly Weinstein stage analysis (bead 90g) — pure computation module, see stage_analysis.js -->
+<script src="/stage_analysis.js"></script>
 <!-- %R Trend Exhaustion oscillator plug-in — pure computation module, see percent_r_trend_exhaustion.js -->
 <script src="/percent_r_trend_exhaustion.js"></script>
 <!-- ADX + DI directional-movement oscillator — Wilder's ADX/+DI/−DI, matches scanner_templates._adx_di_series bar-for-bar. See adx_di.js -->
@@ -1913,6 +1915,7 @@ const INDICATOR_DEFS = [
   {key:'stai',      label:'SuperTrend AI (adaptive factor via K-means) + signals', group:'Trend & Bands', color:'#00bcd4', alias:'supertrend ai luxalgo adaptive clustering kmeans trend trailing stop'},
   {key:'psar',      label:'Parabolic SAR (0.02, 0.20)', group:'Trend & Bands', color:'#ffa726', alias:'parabolic sar stop and reverse wilder trailing stop dots psar'},
   {key:'ichimoku',  label:'Ichimoku Cloud (9, 26, 52)', group:'Trend & Bands', color:'#e040fb', alias:'ichimoku kinko hyo cloud kumo tenkan kijun senkou chikou span equilibrium'},
+  {key:'stage',     label:'Stage Analysis (Weinstein, 30-wk) · 1W only', group:'Trend & Bands', color:C_UP, alias:'weinstein stage analysis 30 week sma mansfield basing advancing topping declining weekly'},
   {key:'atrtrail',  label:'ATR Trailing Stop (14, 3×) + flips', group:'Trend & Bands', color:'#fdd835', alias:'atr trailing stop chandelier exit volatility stop long short'},
   {key:'renko',     label:'Renko structure on candles (ATR brick) + flips', group:'Trend & Bands', color:'#ab47bc', alias:'renko brick noiseless noise free time independent price sampled staircase brick size atr flip devendra'},
   // ── Sub-pane oscillators ────────────────────────────────────────────────────
@@ -2625,6 +2628,118 @@ function renderTrailStatusCard(pane, key) {
 }
 
 // ── Ichimoku Cloud card ─────────────────────────────────────────────────────
+// ── Stage Analysis (Weinstein, weekly) — bead 90g ─────────────────────────────
+// Display only: stage analysis is unmeasured on this desk. Drawn on 1w only.
+const STAGE_BAND = {1: 'rgba(255,193,7,', 2: 'rgba(38,166,154,', 3: 'rgba(255,152,0,', 4: 'rgba(239,83,80,'};
+const STAGE_TIP = 'Stage change (unmeasured on this desk)';
+
+function stageTodayIST() {
+  return new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata'}).format(new Date());
+}
+
+function clearStage(pane) {
+  (pane.stageBoxSeries || []).forEach(s => { try { pane.chart.removeSeries(s); } catch {} });
+  pane.stageBoxSeries = [];
+  const s = pane.indSeries && pane.indSeries.stage;
+  if (s) s.forEach(x => { try { x.setData([]); } catch {} });
+  setPaneMarkers(pane, 'stage', null);
+  pane.stageChanges = null;
+  if (pane.stageTipEl) pane.stageTipEl.style.display = 'none';
+  const box = pane.el.querySelector('.stage-status');
+  if (box) box.style.display = 'none';
+}
+
+function drawStage(pane, bars, st) {
+  const s = pane.indSeries.stage;
+  if (!s) return;
+  const [maLine, band] = s;
+  const flat = st.opts.flatPct;
+  maLine.setData(padToBars(bars.flatMap((b, i) => st.sma[i] == null ? [] : [{
+    time: b.time, value: st.sma[i],
+    color: st.slopePct[i] == null ? '#8b949e'
+         : st.slopePct[i] > flat ? C_UP : st.slopePct[i] < -flat ? C_DOWN : '#8b949e',
+  }]), bars));
+  // Full-height background: a histogram on its own hidden 0..1 scale, one bar per week.
+  // It paints OVER the candles (series draw in add order), hence the low alpha.
+  band.setData(bars.map((b, i) => st.stage[i]
+    ? {time: b.time, value: 1, color: STAGE_BAND[st.stage[i]] + (st.undetermined[i] ? '0.04)' : '0.08)')}
+    : {time: b.time, value: 0, color: 'rgba(0,0,0,0)'}));
+  (pane.stageBoxSeries || []).forEach(x => { try { pane.chart.removeSeries(x); } catch {} });
+  pane.stageBoxSeries = [];
+  st.boxes.forEach(bx => {
+    if (bx.endIdx === bx.startIdx) return;
+    const col = bx.stage === 1 ? '#ffc107' : '#ff9800';
+    [bx.high, bx.low].forEach(v => {
+      const ln = addLine(pane, col, 1, 2);
+      ln.setData([{time: bx.startTime, value: v}, {time: bx.endTime, value: v}]);
+      pane.stageBoxSeries.push(ln);
+    });
+  });
+  setPaneMarkers(pane, 'stage', st.changes.map(c => ({
+    time: c.time, position: (c.to === 1 || c.to === 2) ? 'belowBar' : 'aboveBar',
+    color: '#8b949e', shape: 'square', text: c.label,
+  })));
+  pane.stageChanges = new Set(st.changes.map(c => c.time));
+  bindStageTip(pane);
+  renderStageCard(pane, st, null);
+}
+
+function bindStageTip(pane) {
+  if (pane._stageTipBound) return;
+  pane._stageTipBound = true;
+  const host = pane.el.querySelector('.chart-main');
+  const tip = document.createElement('div');
+  tip.className = 'stage-tip';
+  tip.style.cssText = 'position:absolute;z-index:30;pointer-events:none;display:none;' +
+    'background:rgba(20,22,28,0.9);color:#e6e6e6;border:1px solid #444;border-radius:4px;' +
+    'padding:2px 6px;font:11px/1.4 system-ui,sans-serif;white-space:nowrap';
+  tip.textContent = STAGE_TIP;
+  host.appendChild(tip);
+  pane.stageTipEl = tip;
+  pane.chart.subscribeCrosshairMove(param => {
+    const on = pane.indicators.has('stage') && pane.stageChanges && param.point && param.time &&
+               pane.stageChanges.has(param.time);
+    tip.style.display = on ? 'block' : 'none';
+    if (on) { tip.style.left = (param.point.x + 12) + 'px'; tip.style.top = (param.point.y + 12) + 'px'; }
+  });
+}
+
+function renderStageCard(pane, st, note) {
+  let box = pane.el.querySelector('.stage-status');
+  if (!pane.indicators.has('stage')) { if (box) box.style.display = 'none'; return; }
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'trail-status stage-status';
+    mountCard(pane, box, 'stack');
+  }
+  const f = (v, d = 1, sfx = '%') => (v == null || !Number.isFinite(v)) ? '—'
+    : (v >= 0 && sfx === '%' ? '+' : '') + v.toFixed(d) + sfx;
+  const lines = ['<div class="svol-head">Stage Analysis (Weinstein, 30-wk)</div>'];
+  if (note) {
+    lines.push(`<div class="sbc-note">${note}</div>`);
+  } else if (st && st.summary.stage) {
+    const sm = st.summary;
+    const name = sm.undetermined ? 'undetermined base' : `Stage ${sm.stage} · ${StageAnalysis.NAMES[sm.stage]}`;
+    lines.push(`<div class="sbc-note"><b>${name}</b></div>`);
+    if (!sm.undetermined) lines.push(`<div class="sbc-note">${StageAnalysis.MEANING[sm.stage]}</div>`);
+    lines.push(`<div class="sbc-note">Weeks in stage: ${sm.weeksInStage}</div>`);
+    lines.push(`<div class="sbc-note">30-wk SMA slope (4 wk): ${f(sm.slopePct, 2)}</div>`);
+    lines.push(`<div class="sbc-note">Price vs SMA: ${f(sm.priceVsMaPct, 1)}</div>`);
+    lines.push(`<div class="sbc-note">Stage box: ${sm.box ? sm.box.low.toFixed(2) + '–' + sm.box.high.toFixed(2) : '—'}</div>`);
+    lines.push(`<div class="sbc-note">Mansfield RS vs NIFTY (52 wk): ${f(sm.rs, 1)}</div>`);
+    lines.push(`<div class="sbc-note">Weekly volume vs 10-wk avg: ${f(sm.volRatio, 2, '×')}</div>`);
+    if (sm.inProgress && sm.provisionalStage) {
+      lines.push(`<div class="sbc-note">This week (in progress): Stage ${sm.provisionalStage}?</div>`);
+    }
+  } else {
+    lines.push('<div class="sbc-note">Not enough weekly history yet (needs 34 weeks).</div>');
+  }
+  lines.push('<div class="sbc-note" style="opacity:0.6">Unmeasured on this desk: context, not a signal. ' +
+             'Stage changes confirm after 2 completed weeks.</div>');
+  box.innerHTML = lines.join('');
+  box.style.display = 'block';
+}
+
 function renderIchimokuCard(pane, ik) {
   const cls = 'ichimoku-status';
   let box = pane.el.querySelector('.' + cls);
@@ -4635,6 +4750,15 @@ function applyIndicators(pane) {
   // ETF-mode gate runs BEFORE anything else so momentum indicators get
   // removed on the same pass they would otherwise be rendered.
   applyEtfMode(pane, isLikelyLiquidETF(bars));
+  // Stage Analysis is weekly-only (bead 90g). Grey the row off 1w unless it is
+  // already on (a disabled row cannot be unticked), and tear it down when off.
+  const stageChk = pane.el.querySelector('.ind-panel .ind-chk[data-key="stage"]');
+  const stageRow = stageChk && stageChk.closest('.ind-row');
+  if (stageRow) {
+    stageRow.classList.toggle('ind-disabled', pane.tf !== '1w' && !pane.indicators.has('stage'));
+    stageRow.title = pane.tf === '1w' ? '' : 'Weekly only. Switch to 1W';
+  }
+  if (!pane.indicators.has('stage')) clearStage(pane);
   // RSI Divergence draws across the RSI pane as well as the price chart, and a
   // divergence shown on price alone hides the half that makes it a divergence.
   // So switching it ON also switches RSI on and ticks its box.
@@ -4897,6 +5021,14 @@ function applyIndicators(pane) {
           addDots(pane, '#f23645'),   // short — dots trail ABOVE price
         ];
         break;
+      case 'stage': {
+        const band = pane.chart.addHistogramSeries({
+          priceScaleId: 'stageband', priceLineVisible: false, lastValueVisible: false, base: 0,
+        });
+        pane.chart.priceScale('stageband').applyOptions({scaleMargins: {top: 0, bottom: 0}, visible: false});
+        pane.indSeries[key] = [addLine(pane, '#8b949e', 2), band];   // [0] 30-wk SMA, [1] stage band
+        break;
+      }
       case 'ichimoku':
         // Ichimoku: Tenkan (conversion), Kijun (base), Senkou A, Senkou B, Chikou.
         // The cloud (kumo) is drawn as two semi-transparent area series — one for
@@ -5065,6 +5197,22 @@ function applyIndicators(pane) {
         // independent confirmations of one idea. B-46's objection to a PSAR
         // signal stands until the overlap check it asks for has been run.
         renderTrailStatusCard(pane, 'psar');
+        break;
+      }
+      case 'stage': {
+        if (pane.tf !== '1w') {
+          clearStage(pane);
+          renderStageCard(pane, null, 'Weekly only. Switch to 1W');
+          break;
+        }
+        const draw = bench => {
+          if (!pane.indicators.has('stage') || pane.tf !== '1w' || pane.bars !== bars) return;
+          drawStage(pane, bars, StageAnalysis.compute(bars, bench, {todayIST: stageTodayIST()}));
+        };
+        draw(null);   // stages draw at once; Mansfield RS fills in when NIFTY arrives
+        fetchBenchmarkAligned(pane, bars)
+          .then(({rows}) => draw(rows.map(r => ({time: r.time, close: r.ref}))))
+          .catch(e => console.warn('Stage Analysis benchmark fetch failed:', e));
         break;
       }
       case 'ichimoku': {
@@ -5853,7 +6001,7 @@ function resetPaneVisuals(pane) {
    clearFallingWedge, clearStructureChain, clearHarmonic, clearProjection,
    clearFibonacci, clearReversalCalendar, clearMABias, clearPmaxTrade,
    clearFVGSignals, clearOrderBlocks, clearPrteOverlay,
-   clearLiquidity, clearOiWalls].forEach(fn => { try { fn(pane); } catch {} });
+   clearLiquidity, clearOiWalls, clearStage].forEach(fn => { try { fn(pane); } catch {} });
   // Canvas overlays are redrawn from pane.bars on resize/pan, and pane.bars
   // still holds the OLD candles until the fetch lands. Blank the canvases and
   // drop the bars so nothing repaints the old timeframe in the meantime.
@@ -12286,45 +12434,78 @@ function renderReversalInfo(pane, eventsByDate) {
   el.style.display = 'block';
 }
 
+// ── Shared benchmark (RS vs Benchmark + Stage Analysis) ───────────────────────
+// One fetch and one alignment for both consumers. Rows are on the FULL main-bar
+// grid (see padToBars / B-1 for why a subset breaks pane sync). A bar the
+// benchmark did not print carries its last known close forward; bars before its
+// FIRST print get ref = null and each caller decides (RS borrows the first close
+// for drawing; Mansfield RS stays null rather than invent a ratio).
+const BENCH_TTL_MS = 5 * 60 * 1000;
+// Cache only daily-or-longer: intraday RS needs a fresh benchmark tail on every live refresh.
+const BENCH_CACHE_TFS = new Set(['1d', '1w']);
+const _benchCache = new Map();   // `${ref}|${tf}|${n}` -> {t, p: Promise<refBars[]>}
+function benchRefSymbol(sym) {
+  return (sym.endsWith('.NS') || sym.endsWith('.BO')) ? '^NSEI' : 'BTC';
+}
+function _fetchBenchBars(ref, tf, n) {
+  return fetch(`${SERVER}/api/ohlcv?symbol=${encodeURIComponent(ref)}&timeframe=${tf}&bars=${n}`)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => d.bars || []);
+}
+async function fetchBenchmarkAligned(pane, bars) {
+  const ref = benchRefSymbol(pane.symbol);
+  const n = TF_BARS[pane.tf] || 300;
+  let refBars;
+  if (!BENCH_CACHE_TFS.has(pane.tf)) {
+    refBars = await _fetchBenchBars(ref, pane.tf, n);
+  } else {
+    const key = `${ref}|${pane.tf}|${n}`;
+    const hit = _benchCache.get(key);
+    if (!hit || Date.now() - hit.t > BENCH_TTL_MS) {
+      const p = _fetchBenchBars(ref, pane.tf, n);
+      // Evict only if the entry is still this promise; never keep a failure or an empty reply.
+      const evict = () => { if (_benchCache.get(key)?.p === p) _benchCache.delete(key); };
+      p.then(b => { if (!b.length) evict(); }, evict);
+      _benchCache.set(key, {t: Date.now(), p});
+    }
+    refBars = await _benchCache.get(key).p;
+  }
+  const refMap = new Map(refBars.map(b => [b.time, b.close]));
+  // Build on the FULL main-bar grid — one point per main bar, never a subset.
+  //
+  // The old form was `bars.filter(b => refMap.has(b.time))`, which silently
+  // dropped every bar the benchmark did not also print. That is not rare:
+  // measured 2026-08-05, RELIANCE.NS / TCS.NS / JAYNECOIND.NS each returned 300
+  // daily bars against ^NSEI's 300 with only **296 timestamps in common**, so RS
+  // was a 296-point series living inside a 300-bar window.
+  //
+  // That matters because syncSubPaneRanges pins panes by LOGICAL range (bar
+  // index) and relies on "logical index i is the same bar in every pane". A
+  // short series breaks it. Padding with whitespace {time} does NOT repair it —
+  // this build of lightweight-charts DISCARDS whitespace points (verified: 2600
+  // in, 2591 stored), so the grid stays short. Only real values on every bar fix
+  // the index mapping.
+  //
+  // On a bar the benchmark did not print we carry its LAST KNOWN close forward:
+  // the index did not move that day, so the ratio legitimately does not change.
+  // That is a carried value, not an invented one — no direction is fabricated.
+  let lastRef = null;
+  const rows = bars.map(b => {
+    const rv = refMap.get(b.time);
+    if (rv !== undefined && rv > 0) lastRef = rv;
+    return {time: b.time, close: b.close, ref: lastRef};
+  });
+  return {ref, rows};
+}
+
 // ── RS vs Benchmark (async fetch) ─────────────────────────────────────────────
 async function fetchRsData(pane, bars) {
-  const sym = pane.symbol;
-  const ref = (sym.endsWith('.NS') || sym.endsWith('.BO')) ? '^NSEI' : 'BTC';
   try {
-    const r = await fetch(`${SERVER}/api/ohlcv?symbol=${encodeURIComponent(ref)}&timeframe=${pane.tf}&bars=${TF_BARS[pane.tf] || 300}`);
-    if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    const refBars = d.bars || [];
-    if (!refBars.length || !pane.subCharts.rs) return;
-    const refMap = new Map(refBars.map(b => [b.time, b.close]));
-    // Build RS on the FULL main-bar grid — one point per main bar, never a subset.
-    //
-    // The old form was `bars.filter(b => refMap.has(b.time))`, which silently
-    // dropped every bar the benchmark did not also print. That is not rare:
-    // measured 2026-08-05, RELIANCE.NS / TCS.NS / JAYNECOIND.NS each returned 300
-    // daily bars against ^NSEI's 300 with only **296 timestamps in common**, so RS
-    // was a 296-point series living inside a 300-bar window.
-    //
-    // That matters because syncSubPaneRanges pins panes by LOGICAL range (bar
-    // index) and relies on "logical index i is the same bar in every pane". A
-    // short series breaks it. Padding with whitespace {time} does NOT repair it —
-    // this build of lightweight-charts DISCARDS whitespace points (verified: 2600
-    // in, 2591 stored), so the grid stays short. Only real values on every bar fix
-    // the index mapping.
-    //
-    // On a bar the benchmark did not print we carry its LAST KNOWN close forward:
-    // the index did not move that day, so the ratio legitimately does not change.
-    // That is a carried value, not an invented one — no direction is fabricated.
-    let lastRef = null;
-    const rows = [];
-    for (const b of bars) {
-      const rv = refMap.get(b.time);
-      if (rv !== undefined && rv > 0) lastRef = rv;
-      rows.push({time: b.time, close: b.close, ref: lastRef});
-    }
+    const {ref, rows} = await fetchBenchmarkAligned(pane, bars);
+    if (!pane.subCharts.rs) return;
     // Leading bars before the benchmark's first print have nothing to carry
     // forward, so they borrow its first close — the alternative is a short series,
-    // which is the bug this is fixing.
+    // which is the bug the B-1 note above fixes. (Unchanged behaviour.)
     const firstRef = rows.find(r => r.ref !== null)?.ref;
     if (!firstRef) return;
     for (const r of rows) if (r.ref === null) r.ref = firstRef;

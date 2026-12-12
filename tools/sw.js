@@ -29,7 +29,7 @@
  * forgotten bump can no longer freeze a code fix — at worst it costs one extra
  * network round trip.
  */
-const CACHE_VERSION = 'v3';   // v3: + replay_mode.js
+const CACHE_VERSION = 'v4';   // v4: + stage_analysis.js
 const CACHE = 'tb-charts-' + CACHE_VERSION;
 
 // Static shell assets. The indicator JS files are served as individual routes by
@@ -47,6 +47,7 @@ const SHELL = [
   '/volume_profile.js',
   '/session_volume_profile.js',
   '/fvg.js',
+  '/stage_analysis.js',
   '/fibonacci.js',
   '/gann.js',
   '/hm_indicator.js',

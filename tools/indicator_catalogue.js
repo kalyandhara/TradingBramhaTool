@@ -121,6 +121,11 @@ window.INDICATOR_INFO = /*JSON-BEGIN*/{
     "desc": "Draws the Tenkan (9) and Kijun (26) lines, the lagging line, and a cloud built from them and the 52-bar midpoint, shifted forward. Price above a rising cloud is an uptrend and the cloud is support; inside the cloud is no clear trend. Five lines and a cloud are a lot to read, and the settings were designed for a six-day trading week.",
     "level": "Advanced", "goals": ["trend", "levels"], "added": "2026-09-25", "concept": null
   },
+  "stage": {
+    "short": "Weinstein's four weekly stages from a 30-week average: basing, rising, topping, falling.",
+    "desc": "On the weekly chart only, colours the 30-week average by its slope and shades each week by stage: basing, advancing, topping or declining. A stage change needs two completed weeks to confirm, and the card adds the stage box, Mansfield relative strength against NIFTY and weekly volume. It has not been measured on this desk, so read it as context, not a signal.",
+    "level": "Intermediate", "goals": ["trend"], "added": "2026-12-11", "concept": "concepts/Stage-Analysis.md"
+  },
   "atrtrail": {
     "short": "A stop line 3 ATR away from price that only moves in the trade's favour.",
     "desc": "Trails a line three times the 14-bar average true range behind price and marks when price closes through it, flipping long to short. It sizes the stop to how much the stock normally moves, so a volatile name gets more room. Wide stops mean bigger losses per trade, and after a volatility spike the line can sit far from price.",

@@ -9,6 +9,9 @@
 
 ## [YYYY-MM-DD] operation | description -->
 
+## [2026-12-11] build | Weekly Weinstein stage indicator on the Chart Tool (90g)
+- "Stage Analysis (Weinstein, 30-wk)" draws on 1W only, display-only and unmeasured; see [[concepts/Stage-Analysis]] (On the Desk).
+
 ## [2026-12-11] fix | Chart tour badges follow the B-186b/c re-tests
 - AB=CD now ORDINARY, gap up a weak EDGE (+1.19% vs NIFTY), squeeze INVERTED (smaller moves). See [[analyses/Chart-Tour-Base-Rates-Result]] (Outcome).
 - B-186b and B-186c marked DONE in [[analyses/Open-Backlog]]; both finished 2026-11-30 but still read FILED.
