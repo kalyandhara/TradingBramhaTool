@@ -86,6 +86,29 @@ def test_volume_breakout_label_needs_volume_and_box_break():
     assert q12 and q12[0]["label"] == "Stage 2"
 
 
+def test_loud_volume_but_close_inside_box_is_plain_stage_2():
+    brk = [101, 103, 104, 105, 106, 107, 108, 109, 110, 111]   # confirming close 104 <= box high 104.03
+    closes = BASE + brk
+    loud = [1.0] * len(BASE) + [10.0] * len(brk)
+    r = run(mk(closes, loud), opts=FAST)
+    c12 = [c for c in r["changes"] if c["from"] == 1 and c["to"] == 2]
+    assert c12, r["changes"]
+    box = [b for b in r["boxes"] if b["stage"] == 1][0]
+    assert closes[c12[0]["idx"]] <= box["high"]
+    assert r["volRatio"][c12[0]["idx"]] >= 1.5
+    assert c12[0]["label"] == "Stage 2"
+
+
+def test_box_from_guessed_first_stage_is_not_a_real_base():
+    closes = [100.0] * 20 + [106 * 1.06 ** i for i in range(10)]   # flat start: guessed stage, then loud break
+    loud = [1.0] * 20 + [10.0] * 10
+    r = run(mk(closes, loud), opts=FAST)
+    c12 = [c for c in r["changes"] if c["from"] in (1, 3) and c["to"] == 2]
+    assert r["undetermined"][6] is True
+    assert c12, r["changes"]
+    assert c12[0]["label"] == "Stage 2"
+
+
 def test_direct_4_to_2_is_no_base_and_never_a_breakout():
     closes = rising(15, start=150, g=0.95) + rising(8, start=120, g=1.2)
     loud = [1.0] * 15 + [10.0] * 8

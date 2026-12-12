@@ -56,8 +56,9 @@
   function addDays(iso, d) { return new Date(Date.parse(iso + 'T00:00:00Z') + d * 86400000).toISOString().slice(0, 10); }
 
   // Only the last bar can be in progress. A weekly bar is stamped at its week start
-  // (Monday, or Sunday-evening UTC for an IST Monday open), so start + 6 days is on or
-  // after that week's Saturday in IST: conservative, never early.
+  // (Monday, or Sunday-evening UTC for an IST Monday open). start + 6 days lands on
+  // Saturday for a Sunday-UTC stamp and on Sunday for a Monday stamp: both on or after
+  // the week's last session, so conservative, never early.
   function lastBarComplete(bars, todayIST) {
     if (!todayIST || !bars.length) return true;
     return todayIST >= addDays(utcDate(bars[bars.length - 1].time), 6);
@@ -114,9 +115,10 @@
       if (last && last.stage === s && last.endIdx === i - 1) {
         last.endIdx = i; last.endTime = bars[i].time;
         last.high = Math.max(last.high, bars[i].high); last.low = Math.min(last.low, bars[i].low);
+        if (undetermined[i]) last.guessed = true;
       } else {
         boxes.push({ stage: s, startIdx: i, endIdx: i, startTime: bars[i].time, endTime: bars[i].time,
-                     high: bars[i].high, low: bars[i].low });
+                     high: bars[i].high, low: bars[i].low, guessed: !!undetermined[i] });
       }
     }
 
@@ -134,7 +136,7 @@
       if ((c.from === 4 && c.to === 2) || (c.from === 2 && c.to === 4)) {
         c.label = `Stage ${c.to} (no base)`;
       } else if (c.from === 1 && c.to === 2) {
-        const box = boxes.find(b => b.stage === 1 && b.endIdx === c.idx - 1);
+        const box = boxes.find(b => b.stage === 1 && !b.guessed && b.endIdx === c.idx - 1);   // a real base: no guessed bars
         const loud = volRatio[c.idx] != null && volRatio[c.idx] >= o.volMult;
         c.label = (box && close[c.idx] > box.high && loud) ? 'Stage 2 · volume breakout' : 'Stage 2';
       } else {
