@@ -660,6 +660,15 @@ STUDIES: tuple[dict, ...] = (
                      "-0.02pp @20d (p 0.97); confirmation does not select better sweeps."),
     },
     {
+        "item": "upg", "tool": "htf_fvg_ltf_mss_study.py", "date": "2026-12-11",
+        "source": "analyses/HTF-FVG-LTF-MSS-Result",
+        "subjects": ("HTF FVG + LTF MSS", "multi-timeframe entry", "ICT entry model"),
+        "verdict": "NEGATIVE",
+        "headline": ("pre-registered, 171 names 1h: MSS inside a daily FVG vs tap without "
+                     "MSS -0.48pp @5 sessions (p 9e-6), T own -0.48% net; label INVERTED, "
+                     "T-B1 contaminated by a matching flaw. No build."),
+    },
+    {
         "item": "B-177", "tool": "ml_cross_section_study.py", "date": "2026-10-17",
         "source": "analyses/Cross-Sectional-ML-Experiment",
         "subjects": ("machine learning", "cross-sectional ML", "gradient boosting"),

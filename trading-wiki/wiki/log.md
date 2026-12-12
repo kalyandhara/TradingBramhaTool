@@ -1,5 +1,13 @@
 # Wiki Log
-<!-- Append-only. Newest entries at top. Format: ## [YYYY-MM-DD] operation | description -->
+<!-- Append-only. Newest entries at top. Format: ## [2026-12-11] analysis | HTF FVG + LTF MSS measured: INVERTED, no build (bead upg)
+- [[analyses/HTF-FVG-LTF-MSS-Result]]: shift inside a daily gap -0.48pp vs a tap with no shift @5 sessions (p 9e-6), 171 names, 1h; T loses net.
+- Design flaw found and written up: "nearest either side" control matching selects on future path. Match only on what is known at event time.
+
+## [2026-12-11] analysis | Pre-registered: HTF FVG + LTF MSS entry (bead upg)
+- Design fixed before any study code: [[analyses/HTF-FVG-LTF-MSS-Pre-Registration]]. 1h on nifty500[300:500]; the 15m store (6 names, 144 sessions) is a side read only.
+- Entry models 1-4 from the same card are not built: their parts already measured null (B-58, B-167).
+
+## [YYYY-MM-DD] operation | description -->
 
 ## [2026-12-11] fix | Chart tour badges follow the B-186b/c re-tests
 - AB=CD now ORDINARY, gap up a weak EDGE (+1.19% vs NIFTY), squeeze INVERTED (smaller moves). See [[analyses/Chart-Tour-Base-Rates-Result]] (Outcome).
