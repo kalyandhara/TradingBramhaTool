@@ -473,8 +473,9 @@ git commit -m "feat(chart): stage_analysis.js weekly Weinstein stage compute (Tr
 - Consumes: the existing globals `SERVER`, `TF_BARS`.
 
 **Acceptance Criteria:**
-- RS vs Benchmark data for RELIANCE.NS on `1d` and on `1w` is **identical** (same JSON)
-  before and after the change.
+- RS vs Benchmark data is **identical** (same JSON) before and after the change for all
+  six cases: RELIANCE.NS, JAYNECOIND.NS (has gaps against NIFTY; B-1) and one crypto
+  symbol (the `BTC` benchmark path), each on `1d` and `1w`.
 - Opening a second pane on the same symbol and timeframe within 5 minutes makes no second
   `^NSEI` request (checked with `read_network_requests`).
 - No console errors.
@@ -491,8 +492,10 @@ Find the panes array name with `grep -n "const panes\|let panes\|PANES" tools/ch
 JSON.stringify(PANES[0].subCharts.rs.series.data())
 ```
 
-Save the output to the scratchpad file `rs_before_1d.json`. Repeat on `1w` and save it as
-`rs_before_1w.json`.
+Save the output to the scratchpad file `rs_before_RELIANCE_1d.json`. Repeat for each of the
+six cases: RELIANCE.NS, JAYNECOIND.NS and one crypto symbol from the chart's symbol list
+(e.g. `BTC-USD` or whatever `/api/symbols` lists), each on `1d` and `1w`. Save them as
+`rs_before_<SYMBOL>_<tf>.json`.
 
 - [ ] **Step 2: Add the helper above `fetchRsData`**
 
@@ -556,14 +559,14 @@ for `` `RS vs ${ref}` ``.
 - [ ] **Step 4: Verify that RS output is identical**
 
 Reload the page (`window.location.reload()`) and capture the same data on `1d` and `1w`
-as in Step 1, saving it as `rs_after_1d.json` and `rs_after_1w.json`. Compare in the
-scratchpad:
+for all six cases as in Step 1, saving them as `rs_after_<SYMBOL>_<tf>.json`. Compare each
+pair in the scratchpad:
 
 ```bash
-py -3 -c "import json,sys; a,b=(json.load(open(f)) for f in sys.argv[1:]); print('IDENTICAL' if a==b else 'DIFFERENT')" rs_before_1d.json rs_after_1d.json
+py -3 -c "import json,sys; a,b=(json.load(open(f)) for f in sys.argv[1:]); print('IDENTICAL' if a==b else 'DIFFERENT')" rs_before_RELIANCE_1d.json rs_after_RELIANCE_1d.json
 ```
 
-Expected: `IDENTICAL` for both timeframes. Then open a second pane on the same symbol
+Expected: `IDENTICAL` for all six pairs. Then open a second pane on the same symbol
 and timeframe, and use `read_network_requests` with `urlPattern: "NSEI"` to confirm one
 request, not two. Check `read_console_messages` with `onlyErrors: true`: there should be
 none.
@@ -670,8 +673,9 @@ function drawStage(pane, bars, st) {
          : st.slopePct[i] > flat ? '#26a69a' : st.slopePct[i] < -flat ? '#ef5350' : '#8b949e',
   }]), bars));
   // Full-height background: a histogram on its own hidden 0..1 scale, one bar per week.
+  // It paints OVER the candles (series draw in add order), hence the low alpha.
   band.setData(bars.map((b, i) => st.stage[i]
-    ? {time: b.time, value: 1, color: STAGE_BAND[st.stage[i]] + (st.undetermined[i] ? '0.05)' : '0.13)')}
+    ? {time: b.time, value: 1, color: STAGE_BAND[st.stage[i]] + (st.undetermined[i] ? '0.04)' : '0.08)')}
     : {time: b.time, value: 0, color: 'rgba(0,0,0,0)'}));
   (pane.stageBoxSeries || []).forEach(x => { try { pane.chart.removeSeries(x); } catch {} });
   pane.stageBoxSeries = [];
@@ -817,10 +821,14 @@ In `resetPaneVisuals`, add `clearStage` to the list of clear functions, just aft
 - [ ] **Step 6: Verify in the browser**
 
 1. Reload the Chart Tool (`window.location.reload()`). Run `read_network_requests` with
-   `urlPattern: "stage_analysis"` and expect 200.
+   `urlPattern: "stage_analysis"` and expect 200. Also fetch an unreferenced module,
+   `await fetch('/nope.js').then(r => r.status)`, and expect **404**: the module allow-list
+   is unchanged.
 2. Load RAMKRISHNA.NS (or RELIANCE.NS) on `1w` and turn on "Stage Analysis". Check the
    card text with `read_page`. Hover a marker with `computer hover` at its coordinates
-   and confirm the tooltip text appears. Take a screenshot.
+   and confirm the tooltip text appears. Take a screenshot on **both** the dark and the
+   light chart theme. The bands (alpha 0.08) must read as bands without washing out
+   candle colours; raise the alpha only if they get lost.
 3. Switch to `1d`. The row's title should be "Weekly only. Switch to 1W", and with the
    indicator still on, the card should say "Weekly only. Switch to 1W". Check with
    `javascript_tool`:
@@ -892,3 +900,27 @@ git commit -m "feat(chart): weekly Weinstein stage indicator on 1W, card + toolt
 | Service worker check | 3, step 6 |
 | Tests 1–13 | 1, plus browser checks in 2 and 3 |
 | Out of scope: no scanner, vote or Python port; breakout pre-registration | not built; bead 4mh |
+
+## Stress Test Results: implementation plan
+
+Bead Trading_Bramha-55n, 2026-12-12.
+
+### Resolved Decisions
+- **Band drawing order:** the histogram paints over the candles (Lightweight Charts draws
+  in add order). Alpha is lowered to 0.08 (0.04 when faded) and checked on both themes.
+- **Refactor coverage:** the identical-RS check now covers six cases (RELIANCE, JAYNECOIND
+  with gaps, the crypto `BTC` path; each on 1d and 1w).
+- **Tooltip trigger:** it fires on the whole change-week column, because v4 has no marker
+  hit-testing. Accepted.
+- **Security:** no new surface. An `/nope.js` → 404 check confirms the module allow-list.
+
+### Changes Made
+- Task 2: six before/after pairs. Task 3: band alpha, both-theme screenshots, 404 check.
+
+### Deferred / Parking Lot
+- A settings UI for indicator parameters (approved cut).
+
+### Confidence Assessment
+- Overall: **High**.
+- Area of concern: the `fetchRsData` refactor, now guarded by six identical-output
+  checks.
